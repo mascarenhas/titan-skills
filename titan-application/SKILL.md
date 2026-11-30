@@ -93,7 +93,7 @@ check-delivery:
 
 Build from MSYS2 **CLANG64** (`LC_ALL=C.UTF-8`, `PREFIX == ROCKS_TREE`): `mingw32-make -f Makefile.win lua|luarocks|compiler PREFIX=/c/Titan/sdk`. Direct `luarocks.exe` needs `LUAROCKS_CONFIG="<sdk>/etc/luarocks/config-5.5.lua"`. `bin/titanc.exe` ignores `LUA_INIT`/`LUA_PATH`/`LUA_CPATH`.
 
-- **Payload layout:** Ship `bin/<app>.exe`, `bin/lua55.dll`, native DLLs (`libuv-1.dll`, `libllhttp-9.4.dll`, `libsqlite3-0.dll`, matched `libcrypto*.dll`/`libssl*.dll`, e.g. `-4-x64` MSYS2/bundled OpenSSL 4.1.0, or `-3-x64` OpenSSL 3), plus `lib/titan/0.6/<logical-root>.dll` & `titan.dll`. Use separate `-o` if two test binaries share a first root.
+- **Payload layout:** Ship `bin/<app>.exe`, `bin/lua55.dll`, native DLLs (`libuv-1.dll`, `libllhttp-9.4.dll`, `libsqlite3-0.dll`, matched `libcrypto*.dll`/`libssl*.dll`, e.g. `-4-x64` MSYS2 OpenSSL 4 or bundled 4.1.0, or `-3-x64` OpenSSL 3), plus `lib/titan/0.6/<logical-root>.dll` & `titan.dll`. Use separate `-o` if two test binaries share a first root.
 - **Traps:** Close processes holding mapped DLLs before rebuild/uninstall. Leftover `<file>.stage.tmp.<suffix>` dirs auto-retire on next certified link (refused if holding inputs/uncertified—delete manually). `--c-source` helpers omit `LUAI_FUNC` dllimports (define `LUA_LIB` or `__declspec(dllexport)` for `luaopen_*`). Raw C worker threads start in 53-bit x87 mode (call `_fpreset()` for `long double`). Validate in plain Windows shell without SDK `PATH` on local NTFS.
 
 ## Browser (`--target browser`) builds, loader, and deployment
