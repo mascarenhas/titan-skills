@@ -64,7 +64,7 @@ local v: value = ffi.lua_totvalue(L, -1) -- foreign TValue; direct `local s: str
 return v as T -- narrow from `value` before `defer` runs `lua_settop(L, top)`
 ```
 
-- **State & calls:** Builtin `L` is current-call-only (never save/return/substitute); independent `lua.Lua` states never take host GC objects/callbacks (`doc/implementation/lua-library.md`). Typed Lua callables run via `codevaluecall` (`luaD_callnoyield`), never manual `pcall`. Only **3** `lua_pcallk` sites exist (`titan/lua/worker.titan` `lua_state_open`/`lua_state_run`, `titan/thread/spawn.titan` `thread_worker_main`, `nil` cont). Never `longjmp` across foreign/worker entry into host state; user fns/metamethods are non-yieldable.
+- **State & calls:** Builtin `L` is current-call-only (never save/return/substitute); independent `lua.Lua` states never take host GC objects/callbacks (`doc/implementation/lua-library.md`). Typed Lua callables run via `codevaluecall` (`luaD_callnoyield`), never manual `pcall`. Only **3** `lua_pcallk` sites exist (`titan/lua/worker.titan` `lua_state_open`/`lua_state_run`, `titan/thread/spawn.native.titan` `thread_worker_main`, `nil` cont). Never `longjmp` across foreign/worker entry into host state; user fns/metamethods are non-yieldable.
 - **Byte copies, barriers & C types:** Prefer `pointer as string(n)` / `as string` for current-state copies; reserve `lua_pushlstring` for Lua stack args/keys/results or independent states. Under Lua 5.5 generational+incremental GC, anchor fresh objects before alloc/poll and use public Lua API setters (write barriers), never raw `TValue` stores. C types in Titan annotations always take `foreign` (`foreign int`, `foreign size_t`, `foreign TValue`—never bare `int` or `mod.int`).
 
 ## Audited operation ledger

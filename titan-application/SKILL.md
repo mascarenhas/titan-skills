@@ -9,12 +9,12 @@ Scaffold, build, organize, or deploy standalone native and WebAssembly browser T
 
 ## Non-negotiable invariants
 
-1. **Compiler-owned incremental builds & output isolation:** Always run `titanc --incremental --output <dir>` (`-o`). Never write per-module Make `.o` rules, header inventories, or compiler/SDK stamps; `titanc` tracks imports, C headers, flags, `--c-source`, and final links. Keep incompatible flags, build profiles (`TITAN_BUILD_PROFILE=production` vs `validation`), and targets (`--target browser` writes `<out>/.titan-target`) in **separate** `-o` dirs.
-2. **Output locks & reserved paths:** `titanc` serializes concurrent runs sharing `-o` (or `dirname(--exe)`) via permanent `<dir>/.titan-build.lock` on local POSIX/NTFS filesystems (network shares unsupported). Never place authored files at `<out>/.titan/`, `.native/`, `.titan-links/`, `.coverage/`, `.titan-target`, `<stem>.{c,o,priv.h,ffi.h,titan.h}`, or split `<stem>.partN.{c,o}` (`1 <= N < --c-parts`).
-3. **`--tree`, positional roots & SDK source fallback:** Positional roots and `--test-dir` resolve **only** under authored `--tree` roots (default `.`, semicolon-separated `'src;tests'`), never `<root>/lib/titan/0.6`. Ordinary `import`s fall back to read-only `<root>/lib/titan/0.6` (requiring `-o` whenever installed source is selected).
-4. **Entry point, `--exe` vs `--static`, and Windows:** Export exact `function main(args: {string}): integer` in one requested root (`args[1]` is first user arg). `--exe PATH` is relative to CWD, not `-o`. Unix `--static` embeds reached Titan `.a` archives + app-compiled source with zero `.so` fallback (rejects DSO-only providers and no-main library links; never implies system `-static`). Windows has **no** `--static`: it emits `<exe>.exe` + `<out>/lib/titan/0.6/<logical-root>.dll` on the same volume.
-5. **Browser builds & deployment:** `--target browser` requires `-o`, **`wasi-sdk` 34** (any `34.x`, LLVM 23.1), exact **Binaryen `version_133`**, Node 26+ JSPI (`TITAN_NODE`), and matching `TITAN_BUILD_PROFILE` against `make browser-sdk`. Deploy `.mjs`, `.wasm`, `.wasm.trace` (plus `.worker.mjs`/`.sqlite3.wasm` when linked) from **one** build over HTTP (`text/javascript`, `application/wasm`, CSP `script-src 'wasm-unsafe-eval'` + `worker-src 'self'`; never `file://`) and always `await instance.dispose()`.
-6. **Delivery checks & `TITANC` hygiene:** Keep `TITANC` a single executable name/path (never flags/wrappers)—runtime SDK fallback runs `$TITANC --print-root` without a shell. Prove standalone delivery in a relocated temp dir under `env -i` with `titanc`/`lua` off `PATH`.
+1. **Compiler-owned incremental builds & isolation:** Run `titanc --incremental --output <dir>` (`-o`). Never write per-module Make `.o` rules, header inventories, or compiler/SDK stamps; `titanc` tracks imports, C headers, flags, `--c-source`, & links. Keep incompatible flags, profiles (`TITAN_BUILD_PROFILE=production` vs `validation`), & targets (`--target browser` writes `<out>/.titan-target`) in **separate** `-o` dirs.
+2. **Output locks & reserved paths:** `titanc` serializes concurrent runs sharing `-o` (or `dirname(--exe)`) via permanent `<dir>/.titan-build.lock` on local POSIX/NTFS (no network shares). Keep authored files out of `<out>/.titan/`, `.native/`, `.titan-links/`, `.coverage/`, `.titan-target`, `<stem>.{c,o,priv.h,ffi.h,titan.h}`, & split `<stem>.partN.{c,o}` (`1 <= N < --c-parts`).
+3. **`--tree`, roots & SDK fallback:** Positional roots & `--test-dir` resolve **only** under authored `--tree` roots (default `.`, `;`-separated `'src;tests'`), never `<root>/lib/titan/0.6`. Ordinary `import`s fall back to read-only `<root>/lib/titan/0.6` (needs `-o` when selected).
+4. **Entry, `--exe`/`--static`, Windows:** Export `function main(args: {string}): integer` in one root (`args[1]`=1st user arg). `--exe PATH` is CWD-relative. Unix `--static` embeds reached `.a` + app source w/ zero `.so` fallback (rejects DSO-only & no-main links; not system `-static`). Windows has **no** `--static`: emits `<exe>.exe` + `<out>/lib/titan/0.6/<logical-root>.dll` on same volume.
+5. **Browser deploy:** `--target browser` needs `-o`, **`wasi-sdk` 34** (`34.x`, LLVM 23.1), exact **Binaryen `version_133`**, Node 26+ JSPI (`TITAN_NODE`), & matching `TITAN_BUILD_PROFILE` against `make browser-sdk`. Serve `.mjs`/`.wasm`/`.wasm.trace` (+ `.worker.mjs`/`.sqlite3.wasm` if linked) from **one** build over HTTP (`text/javascript`, `application/wasm`, CSP `script-src 'wasm-unsafe-eval'` + `worker-src 'self'`; COOP/COEP/CORP only for `titan.thread`; never `file://`) & `await instance.dispose()`.
+6. **Delivery & `TITANC`:** Keep `TITANC` a single executable name/path (no flags/wrappers)—SDK fallback runs `$TITANC --print-root` w/o shell. Prove delivery in a relocated temp dir under `env -i` with `titanc`/`lua` off `PATH`.
 
 ## Target and build-mode matrix
 
@@ -30,64 +30,41 @@ Scaffold, build, organize, or deploy standalone native and WebAssembly browser T
 
 ```text
 project/
-  .gitignore  README.md  main.titan    # function main(args: {string}): integer
-  app/service.titan                    # reusable modules
-  tests/service_test.titan             # native tests (--test-dir tests)
-  build/  build-browser/               # separate -o trees (ignored)
+  .gitignore  README.md  main.titan  # function main(args: {string}): integer
+  app/service.titan                  # modules
+  tests/service_test.titan           # --test-dir tests
+  build/  build-browser/             # separate -o trees (ignored)
 ```
 
-Compile logical dotted names (`main`, `app.service`), never file paths. Transitive `async` imports auto-enable Runtime bootstrap (`uv` alone does not); see `skill://titan-async` before `--no-uv-bootstrap`.
+Compile dotted names (`main`, `app.service`), never file paths. Transitive `async` imports auto-enable Runtime bootstrap (`uv` alone does not); see `skill://titan-async` before `--no-uv-bootstrap`.
 
-**Target-specific source variants:** Any flat file, folder main, or contributor `name.titan` supports `name.<label>.titan` using lowercase labels `linux`, `darwin`, `windows`, `browser`, `native`:
-- Native selects `<host>` -> `native` -> default; `--target browser` selects `browser` -> default (omitting native-only files).
-- Stacked (`x.linux.native.titan`) or mis-cased (`x.Linux.titan`) names error. Folder contributors sort by logical name (label stripped); a main variant replaces the default main and its `do ... end` initializer.
-- `-T`/`--target` (overriding `TITAN_TARGET`) accepts host OS or `browser` (`native` and cross-OS error). Labels never enter generated `.c`/`.o`/executable names.
+**Target variants:** Any flat file, folder main, or contributor `name.titan` supports `name.<label>.titan` (`linux`, `darwin`, `windows`, `browser`, `native`):
+- Native picks `<host>` -> `native` -> default; `--target browser` picks `browser` -> default (omits native-only).
+- Stacked (`x.linux.native.titan`) or mis-cased (`x.Linux.titan`) error. Contributors sort by logical name (label stripped); main variant replaces default main + `do ... end`.
+- `-T`/`--target` (overrides `TITAN_TARGET`) accepts host OS or `browser` (`native`/cross-OS error). Labels stay out of `.c`/`.o`/exe names.
 
 ```titan
 -- file: platform.native.titan
-function label(): string
-  return "native"
-end
-
+function label(): string return "native" end
 -- file: platform.browser.titan
-function label(): string
-  return "browser"
-end
-
+function label(): string return "browser" end
 -- file: main.titan
 local io = import "io"
 local platform = import "platform"
-
 function main(args: {string}): integer
-  local target = args[1] or platform.label()
-  io.print("hello from " .. target)
+  io.print("hello from " .. (args[1] or platform.label()))
   return 0
 end
 ```
 
-**Initial `.gitignore`:** Ignore generated outputs and local secrets narrowly; **never** add blanket `*.c`, `*.h`, `*.lua`, `*.sqlite3`, `*.json`, or `*.log` rules (they hide authored helpers/fixtures).
-
-```gitignore
-/build/
-/build-browser/
-/dist/
-/site/
-.titan-ls/
-.env
-.env.*
-!.env.example
-!.env.*.example
-```
-
-Verify with `git check-ignore --no-index build/main.c .env.local .env.example main.titan app/helper.c tests/fixtures/sample.sqlite3`.
+**`.gitignore`:** Ignore generated outputs/secrets narrowly; **never** add blanket `*.c`, `*.h`, `*.lua`, `*.sqlite3`, `*.json`, or `*.log` (hides authored helpers/fixtures): `/build/`, `/build-browser/`, `/dist/`, `/site/`, `.titan-ls/`, `.env`, `.env.*`, `!.env.example`, `!.env.*.example`. Verify via `git check-ignore --no-index build/main.c .env.local .env.example main.titan app/helper.c tests/fixtures/sample.sqlite3`.
 
 ## Native flags, `--c-source`, Make integration, and delivery
 
-**Flag order:** (1) `TITAN_BUILD_PROFILE` (`production`: `-O3`, Linux `-flto=auto -ffat-lto-objects`, `-g1`/`-gline-tables-only`; `validation`: `-O0 -fno-lto -g`) -> (2) shell-word-split `TITAN_EXTRA_CPPFLAGS`/`CFLAGS`/`LDFLAGS` -> (3) CLI `-I`, `-D`, `--cflag`, `-L`, `-l`, `--ldflag` in written order -> (4) SDK `-I` dirs last. Forward `CC` via `export CC` (not `CC="$(CC)"`; quote spaced paths as `CC='"C:/.../clang.exe"'`). For debugger builds on a `production` SDK, set `TITAN_EXTRA_CFLAGS='-Og -g -fno-lto' TITAN_EXTRA_LDFLAGS='-Og -g -fno-lto'`.
+**Flag order:** (1) `TITAN_BUILD_PROFILE` (`production`: `-O3`, Linux `-flto=auto -ffat-lto-objects`, `-g1`/`-gline-tables-only`; `validation`: `-O0 -fno-lto -g`) -> (2) word-split `TITAN_EXTRA_CPPFLAGS`/`CFLAGS`/`LDFLAGS` -> (3) CLI `-I`/`-D`/`--cflag`/`-L`/`-l`/`--ldflag` -> (4) SDK `-I` last. Forward `CC` via `export CC` (not `CC="$(CC)"`; quote spaces `CC='"C:/.../clang.exe"'`). Debugger on `production` SDK: `TITAN_EXTRA_CFLAGS='-Og -g -fno-lto' TITAN_EXTRA_LDFLAGS='-Og -g -fno-lto'`.
 
-**C helpers:** Pass `--c-source native/helper.c` directly to the final link (`<out>/.native/`). If another tool needs the `.o` path, capture stdout of `titanc -c --incremental -o build <compile-flags-only> --c-source native/helper.c --print-c-objects` (never glob `build/.native/*.o`) and link via `-X <obj>` before `--exe` and module names.
-
-**GNU Makefile (`+` shares Make 4.4+ FIFO / Linux pipe jobservers; macOS stock 3.81 uses local `-j`/`TITAN_JOBS`):**
+**C helpers:** Pass `--c-source native/helper.c` to final link (`<out>/.native/`). For an external tool's `.o` path, capture `titanc -c --incremental -o build <compile-flags> --c-source native/helper.c --print-c-objects` (never glob `build/.native/*.o`) & link `-X <obj>` before `--exe` & roots.
+**GNU Makefile (`+` shares Make 4.4+ FIFO / Linux pipe jobservers; macOS 3.81 uses `-j`/`TITAN_JOBS`):**
 
 ```make
 TITANC ?= titanc
@@ -95,41 +72,29 @@ TITAN_JOBS ?= 4
 BUILD_FLAGS = --incremental --output build --static -j $(TITAN_JOBS)
 DELIVERY_PATH ?= /usr/bin:/bin
 SMOKE_ARGS ?= --self-test
-
 .PHONY: all app app-tests test package check-delivery
 all: app
-
-app:
-	+$(TITANC) $(BUILD_FLAGS) --exe build/app main
-
-app-tests:
-	+$(TITANC) $(BUILD_FLAGS) --test --tree . --test-dir tests --exe build/app-tests
-
-test: app app-tests
-	./build/app-tests
-
-package: app
-	rm -rf dist && mkdir -p dist/bin && cp -p build/app dist/bin/
-
+app: ; +$(TITANC) $(BUILD_FLAGS) --exe build/app main
+app-tests: ; +$(TITANC) $(BUILD_FLAGS) --test --tree . --test-dir tests --exe build/app-tests
+test: app app-tests ; ./build/app-tests
+package: app ; rm -rf dist && mkdir -p dist/bin && cp -p build/app dist/bin/
 check-delivery:
 	@test -x dist/bin/app || { echo 'run make package first' >&2; exit 1; }
-	@if env -i PATH='$(DELIVERY_PATH)' sh -c 'command -v titanc || command -v lua'; \
-	then echo 'DELIVERY_PATH must not reach titanc or lua' >&2; exit 1; fi
+	@if env -i PATH='$(DELIVERY_PATH)' sh -c 'command -v titanc || command -v lua'; then exit 1; fi
 	@tmp=$$(mktemp -d) && cp -Rp dist/. "$$tmp" && \
-	( cd "$$tmp" && env -i HOME="$$tmp" PATH='$(DELIVERY_PATH)' \
-	  "$$tmp/bin/app" $(SMOKE_ARGS) ); status=$$?; rm -rf "$$tmp"; exit $$status
+	( cd "$$tmp" && env -i HOME="$$tmp" PATH='$(DELIVERY_PATH)' "$$tmp/bin/app" $(SMOKE_ARGS) ); st=$$?; rm -rf "$$tmp"; exit $$st
 ```
 
-- **Tests & delivery:** App and `--test` share `build/` via `.titan-build.lock`. `--test-dir` must lie inside a `--tree` root (first containing root sets logical prefix; discovers `test(s)`, `spec(s)`, `*_test(s)`, `*_spec(s)`; filter with `--test-exclude`). Keep `check-delivery` prerequisite-free; for dynamic builds also ship provider `.so` files in `dist/bin/` or `dist/lib/titan/0.6/`.
-- **Logs, cache & splits:** Keep default stderr progress in Makefiles; use `-q` in scripts and `-v` for commands and miss reasons (`source-set`, `source-content`, `configuration`, `c-input`, `import-interface`, `import-binding`). Opaque flags (`@file`, `-fplugin`, `-specs`, `-wrapper`, `-Xclang`, `-Xlinker`) disable caching on affected nodes/links. Disposable digest cache: `<out>/.titan/digests`. `--c-parts` defaults to `4` on Linux, `1` elsewhere.
-- **Provider lookup & stock Lua:** Runtime searches `TITAN_PATH_0_6` -> `TITAN_PATH` -> `!;!/../lib/titan/0.6` (`;;` splices default, `!` = exe dir; `.` is never searched at runtime) -> once-per-state SDK fallback (`TITAN_ROOT` or `$TITANC --print-root`). Never put `lib/titan/0.6` on `package.cpath`. `ldd`/`otool -L` miss lazily `dlopen`'d Titan providers; rely on `check-delivery`. Stock Lua 5.5.1 hosts set `LUA_CPATH_5_5="$ROOT/lib/lua/5.5/?.so;;"` + `TITAN_ROOT`/`TITAN_PATH_0_6` (checkout `--lua` needs `MYCFLAGS=-fPIC`).
+- **Tests & delivery:** App & `--test` share `build/` via `.titan-build.lock`. `--test-dir` lies inside a `--tree` root (1st containing root sets prefix; finds `test(s)`, `spec(s)`, `*_test(s)`, `*_spec(s)`; `--test-exclude`). Keep `check-delivery` prereq-free; dynamic builds also ship `.so` in `dist/bin/` or `dist/lib/titan/0.6/`.
+- **Logs, cache & splits:** Default stderr progress in Makefiles; `-q` in scripts, `-v` for commands/misses (`source-set`, `source-content`, `configuration`, `c-input`, `import-interface`, `import-binding`). Opaque flags (`@file`, `-fplugin`, `-specs`, `-wrapper`, `-Xclang`, `-Xlinker`) disable caching on affected nodes/links. Cache: `<out>/.titan/digests`. `--c-parts` defaults `4` on Linux, `1` elsewhere.
+- **Provider lookup & stock Lua:** `TITAN_PATH_0_6` -> `TITAN_PATH` -> `!;!/../lib/titan/0.6` (`;;` splices default, `!`=exe dir; `.` never searched) -> once-per-state SDK fallback (`TITAN_ROOT` or `$TITANC --print-root`). Never put `lib/titan/0.6` on `package.cpath`. `ldd`/`otool -L` miss lazy `dlopen` providers; use `check-delivery`. Stock Lua 5.5.1 sets `LUA_CPATH_5_5="$ROOT/lib/lua/5.5/?.so;;"` + `TITAN_ROOT`/`TITAN_PATH_0_6` (checkout `--lua` needs `MYCFLAGS=-fPIC`).
 
 ## Windows deployment and platform deltas
 
 Build from MSYS2 **CLANG64** (`LC_ALL=C.UTF-8`, `PREFIX == ROCKS_TREE`): `mingw32-make -f Makefile.win lua|luarocks|compiler PREFIX=/c/Titan/sdk`. Direct `luarocks.exe` needs `LUAROCKS_CONFIG="<sdk>/etc/luarocks/config-5.5.lua"`. `bin/titanc.exe` ignores `LUA_INIT`/`LUA_PATH`/`LUA_CPATH`.
 
-- **Payload layout:** Ship `bin/<app>.exe`, `bin/lua55.dll`, native DLLs (`libuv-1.dll`, `libllhttp-9.4.dll`, `libsqlite3-0.dll`, and matched `libcrypto*.dll`/`libssl*.dll`, e.g. `-4-x64` MSYS2 OpenSSL 4 or `-3-x64` bundled 3.5.7), plus `lib/titan/0.6/<logical-root>.dll` and `titan.dll`. Use separate `-o` dirs if two test binaries share a first root.
-- **Traps:** Close processes holding mapped DLLs before rebuild/uninstall. Leftover `<file>.stage.tmp.<suffix>` dirs auto-retire on the next certified link (refused if holding inputs or uncertified—delete manually). `--c-source` helpers omit `LUAI_FUNC` dllimports (define `LUA_LIB` or `__declspec(dllexport)` to export `luaopen_*`). Raw C worker threads start in 53-bit x87 mode (call `_fpreset()` for `long double`). Validate in a plain Windows shell without SDK `PATH` on local NTFS.
+- **Payload layout:** Ship `bin/<app>.exe`, `bin/lua55.dll`, native DLLs (`libuv-1.dll`, `libllhttp-9.4.dll`, `libsqlite3-0.dll`, matched `libcrypto*.dll`/`libssl*.dll`, e.g. `-4-x64` MSYS2/bundled OpenSSL 4.1.0, or `-3-x64` OpenSSL 3), plus `lib/titan/0.6/<logical-root>.dll` & `titan.dll`. Use separate `-o` if two test binaries share a first root.
+- **Traps:** Close processes holding mapped DLLs before rebuild/uninstall. Leftover `<file>.stage.tmp.<suffix>` dirs auto-retire on next certified link (refused if holding inputs/uncertified—delete manually). `--c-source` helpers omit `LUAI_FUNC` dllimports (define `LUA_LIB` or `__declspec(dllexport)` for `luaopen_*`). Raw C worker threads start in 53-bit x87 mode (call `_fpreset()` for `long double`). Validate in plain Windows shell without SDK `PATH` on local NTFS.
 
 ## Browser (`--target browser`) builds, loader, and deployment
 
@@ -143,15 +108,15 @@ cp index.html build-browser/app.mjs build-browser/app.wasm build-browser/app.was
 cp "$PREFIX/lib/titan-browser/0.6/titan-protobuf.mjs" site/ # protobuf.portable
 ```
 
-- **Hosting & bundlers:** Serve `.mjs`/`.wasm`/`.wasm.trace` + `.worker.mjs` (`fs`/`sqlite3`/`lua`/`os.cwd`/`os.chdir`) & `.sqlite3.wasm` (`sqlite3`, SHA-256 verified) from one build (mismatch -> `TITAN_BROWSER_PROTOCOL`; `.wasm.map` DevTools-only). Cross-origin needs CORS; CSP: `script-src 'wasm-unsafe-eval'` + `worker-src 'self'`; Vite: `assetsInlineLimit: 0`; moved/`blob:`/`data:` assets: `create({ locateFile })`. Dev: native `doc/language/http-dev-server.titan` in separate `-o`.
-- **Loader (`create(options)`):** `.mjs` embeds loader/factory (no external imports). Options: `stdin`/`stdout`/`stderr` (`+ *Kind`/`*End`), `locateFile`, `requireTrace`, `bindings`, `imports`, `env`, `vfs` (`{ mounts, maxHydratedBytes }`: `"opfs"`/`"memory"`, 64 MiB default, overflow -> `RangeError`, `"OPFSStoreBusyError"`, `TypeError` if unlinked), `onNotificationError`, `requestDrain`, `onEngineFailure`. Methods: `initialize()`, `run(args)` (once -> `{ kind, status, bytes, trace }`), `call`, `callTask(cb, args, { signal })`, `notify`, `drain`, `dispose({ force? })` (`TITAN_BROWSER_DISPOSED_DIRTY`). Binding/sink reentry -> `TITAN_BROWSER_REENTRY` (`notify()`). See `skill://titan-ffi` & `doc/language/browser-app/`.
-- **Stdlib subset & limits:** **23 modules** (14 complete: `coroutine`, `gc`, `io`, `iteration`, `json`, `math`, `path` [POSIX], `peg`, `protobuf`, `reflect`, `string`, `test`, `transfer`, `url`; **8 browser-adapted**: `async`, `timer`, `sqlite3` [26/26], `fs` [27/35, no `Watcher`], `os`, `lua`, `http`, `websocket`; 1 browser-only `browser`). **4 absent at compile time:** `net`, `ssl`, `thread`, `uv`. Limits: `LUAI_MAXCCALLS = 100` (native 200), 1 MiB main / 256 KiB coroutine C stacks, 16 MiB–2 GiB linear memory, 7,654,321 B max fn / 1 GiB `.wasm`, 128-level protobuf/transfer nesting, no `--coverage`, cross-heap JS/Lua cycles uncollected, Safari traces omit lines, `production` inlining merges frames (`--test` keeps test frames; `validation` keeps all).
-- **CLI runner:** `"$PREFIX/lib/titan-browser/0.6/titan-browser-run"` (not in `bin/`) `[--engine node|chromium] [--imports FILE] [--root DIR] [--timeout MS] build-browser/tests.mjs -- --filter='...'` (`TITAN_BROWSER_ROOT_NO_SANDBOX=1` for root Chromium).
+- **Hosting, link-gating & CSP:** Serve `.mjs`/`.wasm`/`.wasm.trace` + `.worker.mjs` (`fs`/`sqlite3`/`lua`/`os.cwd`/`os.chdir`) & `.sqlite3.wasm` (`sqlite3`, SHA-256) from one build (mismatch -> `TITAN_BROWSER_PROTOCOL`; `.wasm.map` DevTools-only). Cross-origin needs CORS; CSP: `script-src 'wasm-unsafe-eval'` + `worker-src 'self'`; Vite: `assetsInlineLimit: 0`; moved/`blob:`/`data:` assets: `create({ locateFile })`. Link-gated (`0 B` unused): `titan-browser-process.mjs` (`os.spawn`/`lua`, zero COOP/COEP/SAB; under `worker-src 'none'`, module-URL correlates violation -> `EACCES`, `{ worker }` sync `SecurityError` -> `EACCES`, opaque async -> `EIO`) & `titan-browser-thread.mjs` (`titan.thread`, **0** `.worker.mjs`—self-loads `.mjs`; requires `COOP: same-origin` + `COEP: require-corp` + `CORP: same-origin`, else `TITAN_BROWSER_CAPABILITY`). Dev: native `doc/language/http-dev-server.titan` in separate `-o`.
+- **Loader (`create(options)`):** `.mjs` embeds loader/factory (0 external imports). Options: `stdin`/`stdout`/`stderr` (`+ *Kind`/`*End`), `locateFile`, `requireTrace`, `bindings`, `imports`, `importsModule` (ES URL string for custom Wasm imports in `titan.thread` Workers; non-string -> `TypeError`), `env`, `vfs` (`{ mounts, maxHydratedBytes }`: `"opfs"`/`"memory"`, 64 MiB default, overflow -> `RangeError`, `"OPFSStoreBusyError"`, `TypeError` if unlinked), `processes` (plain object: URL, `{ module, export }`, or `{ worker: () => Worker }`; raw fn/unlinked -> `TypeError`), `onNotificationError`, `requestDrain`, `onEngineFailure`. Methods: `initialize()`, `run(args)` (once -> `{ kind, status, bytes, trace }`), `call`, `callTask(cb, args, { signal })`, `notify`, `drain`, `dispose({ force? })` (`TITAN_BROWSER_DISPOSED_DIRTY`). Binding/sink reentry -> `TITAN_BROWSER_REENTRY` (`notify()`). See `skill://titan-ffi` & `doc/language/browser-app/`.
+- **Stdlib subset & limits:** **24 browser modules** (**17 complete shared**: 14 identical `coroutine`, `gc`, `io`, `iteration`, `json`, `math`, `path` [POSIX], `peg`, `protobuf`, `reflect`, `string`, `test`, `transfer`, `url` + 3 adapted full API `timer`, `sqlite3` [26/26], `thread` [52/52]; **6 adapted subsets**: `async`, `fs` [27/35, no `Watcher`], `os` [52/67, no `popen`/signals/`clock`/host-ID], `lua`, `http`, `websocket`; **1 browser-only** `browser`). **3 absent:** `net`, `ssl`, `uv`. Limits: `LUAI_MAXCCALLS=100` (native 200), 1 MiB main / 256 KiB coro C stacks, 16 MiB–2 GiB linear memory, 7,654,321 B max fn / 1 GiB `.wasm`, 128-level protobuf/transfer nesting, no `--coverage`, cross-heap JS/Lua cycles uncollected, Safari traces omit lines, `production` inlining merges frames (`--test` keeps test frames; `validation` keeps all).
+- **CLI runner:** `"$PREFIX/lib/titan-browser/0.6/titan-browser-run"` (not in `bin/`) `[--engine node|chromium] [--imports FILE] [--processes FILE] [--cross-origin-isolated] [--root DIR] [--timeout MS] build-browser/tests.mjs -- --filter='...'` (`TITAN_BROWSER_ROOT_NO_SANDBOX=1` root Chromium).
 
 ## Pre-delivery verification checklist
 
-1. Native & `--test` builds pass via `titanc --incremental -o <dir>` (>0 cases); separate `-o` per target/profile.
-2. `git check-ignore --no-index` ignores build/dist/site/cache/`.env.*` while keeping authored `.c`/`.h`/`.lua`/fixtures tracked.
+1. Native & `--test` pass via `titanc --incremental -o <dir>` (>0 cases); separate `-o` per target/profile.
+2. `git check-ignore --no-index` ignores build/dist/site/cache/`.env.*`, keeping authored `.c`/`.h`/`.lua`/fixtures tracked.
 3. Relocated `check-delivery` passes in temp copy under `env -i` (`TITAN_*`/`LUA_*`/`LD_LIBRARY_PATH` unset; `titanc`/`lua` off `PATH`).
-4. Windows passes in plain shell with `bin/lua55.dll`, native/OpenSSL DLLs, & `lib/titan/0.6/*.dll`, without SDK `PATH`.
-5. Browser bundles `.mjs`/`.wasm`/`.wasm.trace` (+ `.worker.mjs`/`.sqlite3.wasm` if emitted) from one profile, passes `titan-browser-run` (`requireTrace: true`), & checks MIME/CORS/CSP + `dispose()`.
+4. Windows passes in plain shell w/ `bin/lua55.dll`, native/OpenSSL DLLs, & `lib/titan/0.6/*.dll`, no SDK `PATH`.
+5. Browser bundles `.mjs`/`.wasm`/`.wasm.trace` (+ `.worker.mjs`/`.sqlite3.wasm` if emitted) from 1 profile, passes `titan-browser-run` (`requireTrace: true`; `--cross-origin-isolated`/`--processes`), & checks MIME/CORS/CSP/COOP-COEP + `dispose()`.

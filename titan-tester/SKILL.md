@@ -117,7 +117,7 @@ titanc -q --incremental --test -o out --tree . --exe out/calc_test calc_test
 
 ## Asynchronous tests (native and browser)
 
-- **Automatic bootstrap:** Importing `async` (or `timer`, `fs`, `net`, `http`, `websocket`, `os`, `sqlite3`) runs the generated runner in one standalone async Task; suspend directly in bodies, subtests, and `context:cleanup`—never call `async.loop()`.
+- **Automatic bootstrap:** Importing `async` (or `timer`, `fs`, `net`, `http`, `websocket`, `os`, `sqlite3`, `thread`) runs the generated runner in one standalone async Task; suspend directly in bodies, subtests, and `context:cleanup`—never call `async.loop()`.
 - **Cooperative oracles:** No callback preempts non-yielding Titan statements. Use `async.yield()`, `timer.yield()`, `async.join*`, or `async.channel` instead of sleep races, and cancel unwanted `race*`/`any*` losers (`skill://titan-async`).
 - **`--no-uv-bootstrap`:** Runs `main` directly; each async test drives its own `async.run` + `async.loop()` and retires all Runtime-bound Tasks/handles before `async.loop()` returns (`context:cleanup` runs after the loop closes: non-Runtime resources only).
 
@@ -185,7 +185,7 @@ titanc -q --target browser --incremental --test -o out-web --tree . \
 "$PREFIX/lib/titan-browser/0.6/titan-browser-run" --engine chromium out-web/suite.mjs
 ```
 
-- Pass runner args after `--`. Flags: `--engine node|chromium` (default `node`, Node 26+ JSPI via `TITAN_NODE`/`PATH`), `--timeout MS` (30000), `--grace MS` (1500), `--chrome PATH`, `--cdp pipe|port`, `--root DIR`, `--imports FILE` (`create({ imports })`), `--allow-degraded-trace`, `--probe`. Set `TITAN_BROWSER_ROOT_NO_SANDBOX=1` only for `root` Chromium in containers.
+- Pass runner args after `--`. Flags: `--engine node|chromium` (default `node`, Node 26+ JSPI via `TITAN_NODE`/`PATH`), `--timeout MS` (30000), `--grace MS` (1500), `--chrome PATH`, `--cdp pipe|port`, `--root DIR`, `--imports FILE` (`create({ imports })`), `--processes FILE` (`create({ processes })`, specifiers must stay under `--root`), `--cross-origin-isolated` (COOP/COEP/CORP headers for `titan.thread`), `--js-test`, `--allow-degraded-trace`, `--probe`. Set `TITAN_BROWSER_ROOT_NO_SANDBOX=1` only for `root` Chromium in containers.
 - Exit codes: `0`/`1`/`2` from `test.run`, `70` abort, `71` trap, `72` timeout, `73` grace trap/abort, `74` unhandled rejection, `75` runner/env error, `76` sink error.
 
 ### Native source coverage (`--coverage`, native only)

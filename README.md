@@ -15,8 +15,8 @@ Load `titan-programmer` before writing, editing, compiling, or reviewing `.titan
 | 5 | `titan-networking` | `http-and-tls-details.md` | `url`, `net` DNS/TCP, `ssl` TLS 1.2+, `http` client (native + browser `fetch`) & HTTP/1.1 server (`Exchange`). |
 | 6 | `titan-tester` | `titan-repo-suites.md` | Native `test_*(context: test.Context)`, assertions, `context:run`/`cleanup`, async tests, `titanc --test`/`--test-dir`/`--coverage`; Titan repo suites in reference. |
 | 7 | `titan-pegs` | — | `titan.peg` byte parsers, Relabel grammars, typed captures, anchored vs search matching, labeled recovery, combinators. |
-| 8 | `titan-thread` | — | OS threads (`titan.thread`), bounded MPMC channels, `thread.Group`, `titan.transfer` (`TransferValue`, closure snapshots, manual resource handoff). |
-| 9 | `titan-application` | — | Standalone native & `--target browser` app layout, `titanc` `-o`/`--incremental`/`--exe`/`--static`, target variants, browser `.mjs`/`.wasm`/`.worker.mjs` deployment, Windows payloads. |
+| 8 | `titan-thread` | — | Native OS & browser Web Worker threads (`titan.thread`), bounded MPMC channels, `thread.Group`, `titan.transfer` (`TransferValue`, closure snapshots, cross-worker/manual handoff). |
+| 9 | `titan-application` | — | Standalone native & `--target browser` app layout, `titanc` `-o`/`--incremental`/`--exe`/`--static`, target variants, browser `.mjs`/`.wasm`/`.worker.mjs`/COOP-COEP/`processes` deployment, Windows payloads. |
 | 10 | `titan-package` | — | Reusable LuaRocks Titan library rocks (`titan-install`, `titan-uninstall`, format `3.0` rockspecs, `dist/` staging, common-prefix providers, DSO compatibility). |
 | 11 | `titan-protobuf` | — | `titan.protobuf` Proto3 wire codecs for records/unions, anonymous messages, `protobuf.portable` (`titan-protobuf.mjs`), cross-state use. |
 | 12 | `titan-sqlite3` | — | `titan.sqlite3` native & browser async SQLite connections, prepared statements, `Blob` binding, cursors, `Row:fill`/factories, transactions, `Connection` handoff. |

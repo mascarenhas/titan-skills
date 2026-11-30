@@ -5,7 +5,7 @@ description: Use when querying SQLite databases, running SQL statements, transac
 
 # Titan SQLite (`titan.sqlite3`)
 
-Embedded SQLite 3.53.4 (native `titan.so`/`titan.a`, `THREADSAFE=1`/`FULLMUTEX`; browser worker `<stem>.worker.mjs` + `<stem>.sqlite3.wasm`). Import `local sqlite3 = import "sqlite3"` (Lua: `require "titan.sqlite3"`). Pair with `skill://titan-programmer`, `skill://titan-async`, and `skill://titan-thread`.
+Embedded SQLite 3.54.1 (native `titan.so`/`titan.a`, `THREADSAFE=1`/`FULLMUTEX`; browser worker `<stem>.worker.mjs` + `<stem>.sqlite3.wasm`). Import `local sqlite3 = import "sqlite3"` (Lua: `require "titan.sqlite3"`). Pair with `skill://titan-programmer`, `skill://titan-async`, and `skill://titan-thread`.
 
 ## Non-negotiable invariants
 
@@ -115,7 +115,7 @@ end
 
 ## Transferring connections between states
 
-`Connection` implements `:to_transfer_payload(): string` and `.from_transfer_payload(payload: string): Connection` for `transfer.TransferValue.from_value(db)` (`async.TransferValue`) and transferred closures (`skill://titan-thread`). Both hooks are sync (later work uses the receiving worker). Close all cursors/statements before detaching; detached aliases act closed (`close()` is no-op). Follow manual-handoff rules (`skill://titan-thread`): avoid lossy `async.Receiver`, recover failed sends via `from_transfer_payload` + `:close()`. On `--target browser`: transfer crosses same-instance `lua.new()` states (rejecting `"connection has pending statement cleanup"`); paths use `:memory:`, `""`, ephemeral VFS, or `create({ vfs })` OPFS (relative to `os.cwd()`; `file:` URIs off); caps: 64 MiB frame, 16 MiB SQL/path, 32 MiB cell (`SQLITE_TOOBIG`); 32,766 params; 1,024 conns & 4,096 stmts/conn (`sqlite3.Error` with `nil` codes).
+`Connection` implements `:to_transfer_payload(): string` and `.from_transfer_payload(payload: string): Connection` for `transfer.TransferValue.from_value(db)` (`async.TransferValue`) and transferred closures (`skill://titan-thread`). Both hooks are sync (later work uses the receiving worker). Close all cursors/statements before detaching; detached aliases act closed (`close()` is no-op). Follow manual-handoff rules (`skill://titan-thread`): avoid lossy `async.Receiver`, recover failed sends via `from_transfer_payload` + `:close()`. On `--target browser`: transfer crosses same-instance `lua.new()` states (rejecting `"connection has pending statement cleanup"`); cross-worker transfer across `titan.thread` Workers fails non-destructively before detaching with `sqlite3.Error` (`"cannot transfer a browser SQLite Connection across threads"`, operation `"to_transfer_payload"`), leaving the source open and usable. Browser `titan.thread` child Workers get a private OPFS-free eager SQLite service on their ephemeral VFS (Root owns `options.vfs` OPFS mounts). Paths use `:memory:`, `""`, ephemeral VFS, or `create({ vfs })` OPFS (relative to `os.cwd()`; `file:` URIs off); caps: 64 MiB frame, 16 MiB SQL/path, 32 MiB cell (`SQLITE_TOOBIG`); 32,766 params; 1,024 conns & 4,096 stmts/conn (`sqlite3.Error` with `nil` codes).
 
 ```titan
 local io = import "io"
