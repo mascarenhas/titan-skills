@@ -16,10 +16,10 @@ Load `titan-programmer` before writing, editing, compiling, or reviewing `.titan
 | 6 | `titan-tester` | `titan-repo-suites.md` | Native `test_*(context: test.Context)`, assertions, `context:run`/`cleanup`, async tests, `titanc --test`/`--test-dir`/`--coverage`; Titan repo suites in reference. |
 | 7 | `titan-pegs` | — | `titan.peg` byte parsers, Relabel grammars, typed captures, anchored vs search matching, labeled recovery, combinators. |
 | 8 | `titan-thread` | — | OS threads (`titan.thread`), bounded MPMC channels, `thread.Group`, `titan.transfer` (`TransferValue`, closure snapshots, manual resource handoff). |
-| 9 | `titan-application` | — | Standalone native & `--target browser` app layout, `titanc` `-o`/`--incremental`/`--exe`/`--static`, target variants, browser `.mjs`/`.wasm` deployment, Windows payloads. |
+| 9 | `titan-application` | — | Standalone native & `--target browser` app layout, `titanc` `-o`/`--incremental`/`--exe`/`--static`, target variants, browser `.mjs`/`.wasm`/`.worker.mjs` deployment, Windows payloads. |
 | 10 | `titan-package` | — | Reusable LuaRocks Titan library rocks (`titan-install`, `titan-uninstall`, format `3.0` rockspecs, `dist/` staging, common-prefix providers, DSO compatibility). |
 | 11 | `titan-protobuf` | — | `titan.protobuf` Proto3 wire codecs for records/unions, anonymous messages, `protobuf.portable` (`titan-protobuf.mjs`), cross-state use. |
-| 12 | `titan-sqlite3` | — | `titan.sqlite3` native async SQLite connections, prepared statements, `Blob` binding, cursors, `Row:fill`/factories, transactions, `Connection` handoff. |
+| 12 | `titan-sqlite3` | — | `titan.sqlite3` native & browser async SQLite connections, prepared statements, `Blob` binding, cursors, `Row:fill`/factories, transactions, `Connection` handoff. |
 | 13 | `titan-json` | — | `titan.json` encoding/decoding, null & schema policies, typed record/union mapping, diagnostics, nesting limits. |
 | 14 | `titan-language-server` | — | Configuring and querying `titan-language-server` via `omp lsp`/stdio, multi-root workspaces, `compiler_root`/`titan-config.local.lua`, `trustedRoots`, `target="browser"`, LDoc hover. |
 | 15 | `titan-websocket` | — | `titan.websocket` native & browser WS/WSS clients, HTTP/TLS server upgrades, framing, Ping/Close, reader duty, cleanup. |
