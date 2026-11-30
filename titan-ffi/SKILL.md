@@ -89,7 +89,7 @@ end
 
 `local browser = import "browser"` is `--target browser` only. Never cast closures to addresses, touch `lua_State *`, use `externref`, or add sync JS→Titan calls. Builds/deploy: `titan-application`; Tasks/`callTask`: `titan-async`; C helpers/`TITAN_WASM_IMPORT`/`create({ imports })`/sync C callbacks: **MUST read** `skill://titan-ffi/references/browser-wasm-c-imports.md`.
 
-- **Lookup & `BrowserError`:** `browser.binding(name)` looks up literal keys in `create({ bindings })` (no globals/`eval`; bind `this` in JS; keeps `false`/`0`/`null`/`undefined`). `titan:*` keys are SDK-reserved (`TypeError`)—use `timer`/`os`/`http`/`websocket`. Throwing bindings raise `browser.BrowserError` (`const message: string`, `const thrown: BrowserHandle`); catch `error is browser.BrowserError` and call `err:close()`. Handle-creation failure raises a string; traps/aborts/protocol errors poison the instance.
+- **Lookup & `BrowserError`:** `browser.binding(name)` looks up literal keys in `create({ bindings })` (no globals/`eval`; bind `this` in JS; keeps `false`/`0`/`null`/`undefined`). `titan:*` keys are SDK-reserved (`TypeError`; incl. link-gated `titan:process` & `titan:thread`)—use `timer`/`os`/`http`/`websocket`/`thread`. Throwing bindings raise `browser.BrowserError` (`const message: string`, `const thrown: BrowserHandle`); catch `error is browser.BrowserError` and call `err:close()`. Handle-creation failure raises a string; traps/aborts/protocol errors poison the instance.
 - **`target:call(...: BrowserValue): BrowserValue` marshalling (strict runtime type):**
 
 | JS (in) | `BrowserValue` | JS (out) | Trap |

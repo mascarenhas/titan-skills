@@ -32,7 +32,7 @@
         {
           "id": "thr01-a1-group-pool-os-retirement-and-fanin-close-order",
           "concept_ids": [
-            "titan-thread:inv-1-native-only-os-isolation",
+            "titan-thread:inv-1-native-browser-isolation",
             "titan-thread:inv-6-os-retirement-group-vs-thread",
             "titan-thread:choosing-concurrency-primitive",
             "titan-thread:standalone-threads-task-group"

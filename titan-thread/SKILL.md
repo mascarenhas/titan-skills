@@ -1,154 +1,101 @@
 ---
 name: titan-thread
-description: Use for Titan OS worker threads (titan.thread), bounded MPMC channels, thread.Group, and titan.transfer. Covers CPU parallelism, Sender/Receiver drain, Thread:task(), TransferValue, closure snapshots, custom hooks, and native handoff; use titan-async for single-state Tasks, timers, async.channel, async.Receiver, or uv, and titan-ffi for lua.Lua.
+description: Use for Titan worker threads (titan.thread), bounded MPMC channels, thread.Group, and titan.transfer. Covers native OS & browser Worker parallelism, Sender/Receiver drain, Thread:task(), TransferValue, closure snapshots, custom hooks, & handoff; use titan-async for single-state Tasks/timers/async.channel/Receiver/uv, titan-ffi for lua.Lua.
 ---
 
-# Titan OS threads and cross-state transfer
+# Titan threads and cross-state transfer
 
-Covers `thread` (`import "thread"`, **native-only**; Lua `titan.thread`) and `transfer` (`import "transfer"`, native & browser; Lua `titan.transfer`; `async.TransferValue` alias).
-Pair with `titan-programmer`, `titan-async` (`Task`/`async.channel`/`async.Receiver`/`uv`), `titan-ffi` (`lua.Lua`), `titan-tester`.
+Covers `thread` (`import "thread"`, **native & `--target browser`, 52/52 members**; Lua `titan.thread`) and `transfer` (`import "transfer"`, native & browser; `async.TransferValue`). Pair with `titan-programmer`, `titan-async`, `titan-ffi`, `titan-tester`.
 
 ## Non-negotiable invariants
 
-1. **Native-only OS isolation:** `thread` is absent on `--target browser` (`transfer` runs on browser for same-instance/sync `lua.Lua`). Each worker owns an OS thread (`uv_thread_t`, outside libuv's pool), Lua 5.5 state, GC, preloads, Titan path, and `async` Runtime. Never share GC objects or hold `uv.mutex_t` across yields (no `thread.Mutex`—use `thread.channel`).
-2. **`TransferValue` & closure snapshots:** Cross-thread values serialize as `transfer` packets (`<= 127` chained records / 128 levels). **Rejected directly:** top-level `{T}`, `{K: V}`, Interfaces/bound Interface methods, Lua closures, upvalue C closures, `local` nominals, `owned` C storage, non-nil Lua `Udata*`, cycles—**wrap Arrays in public `record`/`union`**. Closures snapshot captures *before* hooks run; destination gets **independent fresh mutable cells** and its own module globals.
-3. **MPMC close/drain & cycles:** `thread.channel<|T|>(cap?)` defaults `cap = 1`. **`Sender:close()`** closes all clones while **preserving buffered items**; **`Receiver:close()`** closes all clones, **discards unread items**, and wakes senders (`"channel is closed"`). Unread attachments pin endpoints outside GC (self-queued `Receiver`/cycles): keep a reachable `Receiver` and call `Receiver:close()` to break cycles.
-4. **Packet attachments vs manual handoff:** Native discard (`discard_message`, `Receiver:close()`, full `try_send`, cancelled `send`, `async.Receiver` overwrite/close) frees **only** packet-table attachments (`Sender`/`Receiver`) in C—**never** runs `from_transfer_payload`. Manual handoffs detach on encode with no rollback: adopt once or dispose explicitly; drain before closing receivers.
-5. **Exact-top scope & finalizer-first hooks:** Endpoint attach/claim needs an exact-top `encode_message`/`decode_message` scope (`thread`, `async.Receiver`); standalone `TransferValue`/`protobuf`/`lua.Lua:run*` open none and reject endpoints. Hooks must be **sync, non-yielding**; packet decoders allocate inert wrapper (`native = nil`) + `gc.finalizable` *before* claiming.
-6. **OS retirement, `Group` vs `Thread`, `cancel`:** `Thread:status()` is a logical-finish snapshot—**not** OS retirement; dropping unjoined handles only detaches. Retire via `join()`, terminal `Thread:task()`, or `Group:wait()` before freeing shared state or leaving tests. Use `Group` for bounded pools/fail-fast cancel; `spawn*` for typed `R` or `Thread:task()`. `Thread:cancel` cancels only the worker's **root Task**—`defer`-cancel child Tasks inside it.
+1. **Native OS & Browser Worker isolation:** Native uses OS threads (`uv_thread_t`, outside libuv's pool); browser uses fresh module Web Workers/Node `worker_threads` (no pooling) over growable `SharedArrayBuffer`+`Atomics.waitAsync` (COOP/COEP/CORP->`TITAN_BROWSER_CAPABILITY`; no `MessagePort` fallback; `0 B` JS unused). Each worker owns isolated Lua 5.5 state, GC, preloads, Titan path, & `async` Runtime. Never share GC objects or hold `uv.mutex_t` across yields (no `thread.Mutex`—use `thread.channel`).
+2. **`TransferValue` & closures:** `<=127` chained records (128 levels). **Rejected directly:** top-level `{T}`/`{K: V}`, Interfaces/bound methods, Lua/upvalue-C closures, `local` nominals, `owned` C, non-nil Lua `Udata*`, cycles—**wrap Arrays in public `record`/`union`**. Cross-worker also rejects process-local values (`is_lua_state`/`is_function`/`is_pointer`/foreign ptrs) & browser `fs.File`/`sqlite3.Connection` non-destructively. Closures snapshot *before* hooks; dest gets **fresh mutable cells** & own globals.
+3. **MPMC close/drain & cycles:** `thread.channel<|T|>(cap?)` (`cap=1`). **`Sender:close()`** closes all clones **keeping buffered items**; **`Receiver:close()`** closes all clones, **discards unread**, & wakes senders (`"channel is closed"`). Keep a reachable `Receiver` & `:close()` to break attachment cycles outside GC.
+4. **Attachments vs handoff:** Discard (`discard_message`, `Receiver:close()`, full `try_send`, cancelled `send`, `async.Receiver` overwrite/close) frees **only** packet attachments (`Sender`/`Receiver`) in C—**never** runs `from_transfer_payload`. Manual handoffs detach on encode w/o rollback: adopt once or dispose; drain before closing receivers.
+5. **Scope & finalizer-first hooks:** Endpoint attach/claim needs exact-top `encode_message`/`encode_cross_worker_message`/`decode_*` scope (`thread`, `async.Receiver`); standalone `TransferValue`/`protobuf`/`lua.Lua:run*` reject endpoints. Hooks are **sync, non-yielding**; decoders allocate inert wrapper (`native=nil`)+`gc.finalizable` *before* claiming.
+6. **Retirement, `Group` vs `Thread`, `cancel`:** `Thread:status()`!=retirement; dropping unjoined handles only detaches. Retire via `join()`, terminal `Thread:task()`, or `Group:wait()` before freeing state/tests. `Group`=bounded pools/fail-fast; `spawn*`=typed `R`/`Thread:task()`. `Thread:cancel` cancels only worker's **root Task**—`defer`-cancel children.
 
-## Choosing the right concurrency primitive
+## Concurrency primitives
 
-| Primitive | Delivery & Scope | Use when |
+| Primitive | Scope | Use when |
 | --- | --- | --- |
-| `async.channel<|T|>` | Same state; zero-copy | Same-state Task queues (`titan-async`). |
-| `thread.channel<|T|>` | Cross-thread; bounded MPMC FIFO | Pipelines, backpressure, fan-out/in, endpoints (native). |
-| `async.Receiver` | Cross-state; **lossy coalescing** | Latest-value wake (`handle()` borrowed; stop senders before `close()`, `titan-async`). |
-| `thread.Group` | Bounded OS pool (`limit`, `propagate_errors`) | Fan-out returning `{thread.Error}` (replies via channel). |
-| `thread.spawn*` | Standalone `Thread<|R|>` + `task()` | Typed return `R` or `async.all_*`/`any_*`/`race_*`. |
-| `lua.Lua` | Manual independent state (`titan-ffi`) | Dynamic Lua (`run*` lacks packet table—no `thread` endpoints). |
+| `async.channel<|T|>` | Same state | Zero-copy Task queues (`titan-async`) |
+| `thread.channel<|T|>` | Cross-thread MPMC | Bounded pipelines, fan-out/in (native & browser) |
+| `async.Receiver` | Cross-state *(native)* | Lossy wake (`handle()` borrowed; stop senders pre-`close()`) |
+| `thread.Group` | Bounded pool | Fan-out (`limit`, `propagate_errors`) -> `{thread.Error}` |
+| `thread.spawn*` | Standalone `Thread<|R|>` | Typed `R` or `task()` w/ `all_*`/`any_*`/`race_*` |
+| `lua.Lua` | Independent state | Dynamic Lua (`titan-ffi`; `run*` rejects endpoints) |
 
 ## Bounded MPMC channels (`Sender<|T|>` & `Receiver<|T|>`)
 
-- **Endpoints & GC:** `thread.channel<|T|>(cap?) -> (Sender<|T|>, Receiver<|T|>)` (`<= 0` raises `"channel capacity must be positive"`). `clone()` increments active count; sending/spawning retains a ref leaving caller's handle valid. Last-`Sender` GC closes preserving buffer; last-`Receiver` GC closes discarding buffer in C (no Lua/Runtime).
-- **Send:** `send(msg)` serializes outside lock, raises `"channel is closed"` if closed, enqueues if space exists, else suspends FIFO (wakes reserve no slot: Tasks retry). `try_send(msg): boolean` serializes first, raises if closed, returns `true` on enqueue, else discards packet -> `false`.
-- **Receive:** `receive(): T` suspends if empty, raises `"channel is closed"` on closed+drained; `receive_result(): ReceiveResult<|T|>` -> `message(v)`/`closed()`; `try_receive(): (boolean, T?)` -> `(true, v)`/`(false, nil)`. `incoming()` yields `(true, msg)` then `(nil, nil)` on EOF—control flag keeps `nil`/`false` valid (`for _, msg?` keeps `nil`; `for _, msg` forces non-nil).
-- **Fan-in & state close:** `tx:close()` closes **all** clones—close shared reply `Sender` after `pool:wait()`; drain `res_rx` concurrently in `async.run` when replies can exceed capacity. `Receiver:close()` overrides `Sender:close()`. State close withdraws parked waits safely (`defer` runs in non-yielding finalizer; drain Tasks first if cleanup awaits).
+- **Endpoints & GC:** `thread.channel<|T|>(cap?) -> (Sender<|T|>, Receiver<|T|>)` (`<=0` raises `"channel capacity must be positive"`). `clone()` bumps active count; send/spawn retains ref leaving handle valid. Last-`Sender` GC closes preserving buffer; last-`Receiver` GC closes discarding buffer w/o Lua/Runtime.
+- **Send/Receive:** `send(msg)` serializes outside lock, raises `"channel is closed"` if closed, enqueues or suspends FIFO (wakes reserve no slot: retry); `try_send(msg): boolean` serializes first, raises if closed, returns `true` else discards->`false`. `receive(): T` raises `"channel is closed"` on closed+drained; `receive_result(): ReceiveResult<|T|>`->`message(v)`/`closed()`; `try_receive(): (boolean, T?)`->`(true, v)`/`(false, nil)`. `incoming()` yields `(true, msg)` then `(nil, nil)` (`for _, msg?` keeps `nil`; `for _, msg` forces non-nil).
+- **Fan-in & state close:** `tx:close()` closes **all** clones—close reply `Sender` after `pool:wait()`; drain `res_rx` concurrently in `async.run` if replies exceed cap. `Receiver:close()` overrides `Sender:close()`. State close withdraws parked waits (`defer` runs in non-yielding finalizer; drain Tasks first if cleanup awaits).
+
+## Standalone threads, `Thread:task()`, `Group` & browser runtime
+
+- **`spawn`..`spawn_five` & status:** Snapshots `entry`+args sync pre-start. Worker loads `titan.thread`, runs `entry` as root Task in `async.loop()` (native keeps `long double`/x87); sibling Tasks/handles keep loop alive. Uncaught error/bad return records `failed(Error(err, traceback))` (unencodable->string) & calls `async.request_exit(0)`. `ThreadStatus<|R|>`: `running()`, `succeeded(v)`, `failed(err)`, `cancelled(reason)` + `:as_string()`, `:has_{finished,succeeded,failed,cancelled}()`. `Error`: `const error: value`, `const traceback: string`, `:raise()`.
+- **`join()`, `cancel()`, observation:** `join()` needs a Task, awaits finish+retirement, caches `ThreadStatus<|R|>` w/o raising (native join error->`OperationError` `"thread.join"`, retryable). `cancel(reason?)` latches 1st host reason (`nil`/unencodable->`simple("cancelled")`; child sticky reason wins; pre-entry->`cancelled(reason)`). Unobserved failures log to `stderr` at GC (`status()` post-finish/`join()`/`task()`/`Group` observe); finalized handles raise `"thread handle was finalized"`.
+- **`Thread:task(): async.Task<|R, value|>`:** Memoized proxy resolving `R`, rethrowing `Error:raise()`, forwarding cancel (`simple("cancelled")` if uncancelled body failed). Prearmed barrier publishes terminal status/listeners **only after** child cleanup+retirement; 1st cancel on unfinished proxy wins even during join. Join error escapes `async.loop()` as `OperationError` `"async.native_retirement.retire"` (retry next `async.loop()`); state close forwards cancel (`simple("async Runtime abandoned at Lua state close")`) w/o blocking join.
+- **`thread.group(limit?, propagate_errors?)`:** `limit<=0` raises `"group limit must be positive"` (`nil`=unbounded); `propagate_errors` (default `false`) cancels group (`simple("group thread failed")`) on 1st error & makes queued/later `spawn*` no-ops. `spawn`..`spawn_three` queue FIFO at `limit` (cancelled waiters withdraw, passing slots). `cancel(reason?)` latches 1st reason; `wait(): {Error}` returns errors in completion order (proxy `stderr` visible). Pre-start error returns slot; post-start proxy/listener error keeps admitted `Thread`+slot for `wait()` retry.
+- **Browser env & startup:** Needs `crossOriginIsolated` (`COOP: same-origin`+`COEP: require-corp`+`CORP: same-origin`, else `TITAN_BROWSER_CAPABILITY`); fresh module Worker per `spawn*` self-loads `.mjs` via `import.meta.url` (no `.worker.mjs`, CSP `worker-src 'self'`). Child gets ephemeral memory VFS, OPFS-free eager SQLite (if linked), raw byte `environ`, forwarded `stdout`/`stderr`, & `os.stdin`->`OperationError(ENOSYS)`. Custom Wasm imports need `create({ importsModule })` (else `"browser thread worker requires options.importsModule URL to load custom Wasm imports"`). Startup: sync (`new Worker` throws, IDs exhausted, child `postMessage` fails) raises `OperationError(EACCES, "browser thread worker failed to start", "thread.spawn")`; async pre-admission (Worker `error`, `boot_rejected` incl. `importsModule`, async CSP block) returns a `Thread` settling to `ThreadStatus.failed(Error)`. Test: `titan-browser-run --cross-origin-isolated`.
+- **Browser failure domains (F1/F2):** *Per-thread (F1):* Titan `raise`/Wasm traps fail only that thread (`ThreadStatus.failed(Error)`+retirement). *SAB abandonment (F2):* Lock stall >`250 ms` default spin timeout (possible on benign OS pauses in short critical sections), abrupt post-start Worker exit, or `dispose({ force: true })` permanently poisons the SAB domain & terminates live Workers; waiters/ops wake or fail w/ `"thread: shared memory domain poisoned"` (no clean `join`/retirement proof; async `worker.terminate()` lets descheduled Workers transiently run instructions on abandoned SAB first).
+
+## `TransferValue`, closures, custom hooks & handoff
+
+- **Policy & dynamic:** Scalars (`-0.0`), NUL-safe strings, borrowed ptrs/C funcs (native/same-process only), public all-public `record`/`union`, hooked public records, Titan closures, `thread` endpoints (in scope). `from_value(v)` keeps policy; `from_closure_payload(mod, entry, data)` defers checks to `:to_value()`. `value`/erased fields carry scalars/strings/public nominals/Arrays (`TitanValue`; callables/Maps/Interfaces raise `protobuf: unsupported dynamic value`); packet decode loads declaring modules on demand, standalone `:to_value()` only root's.
+- **Closures & hooks:** Top-level/local fns, lambdas, bound concrete methods, adapters transfer; captured `TransferValue` stays wrapped. Public records (incl. `local` fields) declare public `R:to_transfer_payload(): string` & `R.from_transfer_payload(payload: string): R` (incomplete/mismatched pairs raise, never protobuf fallback; use `strings.pack`/`unpack` or `protobuf.{serialize,deserialize}_fields`).
+- **Manual handoff:** *`discard_transfer_payload(p): integer`* (live state, no Runtime/Task; consumes on error): `uv.tcp_t`/`pipe_t`, `net`/`ssl`/`websocket.Connection`, `http.Exchange`/`UpgradedStream`, `os.InputStream`/`OutputStream`. *Adopt+`:close()` (no discard):* `fs.File`, `os.InputOutputStream`, `sqlite3.Connection`. *Untransferable:* listeners, `fs.Watcher`, `os.Process`, browser captured pipes, split HTTP req/resp, SQLite stmts/cursors. Browser `fs.File`/`sqlite3.Connection` reject cross-worker non-destructively via `transfer.is_cross_worker_encode()`. Rules: (1) Encode detaches (unused stdio usable). (2) Adopt once. (3) Recover/dispose failed sends (keep `TransferValue` for `async.Receiver`). (4) Post-detach composite error disposes w/o rollback (`os.InputOutputStream` keeps 1st pipe). (5) Sync/no Task; UV adapters need active non-closing Runtime (`uv.tcp_t`/`pipe_t`: init loop on encode, active Runtime on decode).
+- **Raw packets & cross-worker:** `decode_message(raw)`/`decode_cross_worker_message(raw)` (Titan-only): non-captured `foreign *void` local + `defer transfer.discard_message(raw)` (clears slot; never `ffi.free`; `copy_message`->`nil` w/ attachments). `encode_cross_worker_message` rejects process-local values & opens cross-worker scope (`is_cross_worker_encode()==true`) gated by `register_cross_worker_provider(can_attach?)`. `attach_resource` reserves before C-only `retain`->4B LE slot (`0..0xfffffffe`; `0xffffffff` invalid); `claim_resource` checks width/bounds/`expected_release`/unclaimed. Scope never inherits across Tasks/Coroutines; never hold `register_resource` decode `context` past return.
 
 ```titan
 local async = import "async"
-local io = import "io"
+local strings = import "string"
 local thread = import "thread"
-
+local transfer = import "transfer"
 record Job
   const nums: {integer}
   const reply: thread.Sender<|integer|>
 end
-
-function main(args: {string}): integer
-  local jobs_tx, jobs_rx = thread.channel<|Job|>(2)
-  local res_tx, res_rx = thread.channel<|integer|>(2)
-  local col = async.run(function (): integer
-    local sum = 0
-    for _, v in res_rx:incoming() do sum = sum + v end
-    return sum
-  end)
-
-  local pool = thread.group(2, true)
-  for _ = 1, 2 do
-    pool:spawn_one(function (rx: thread.Receiver<|Job|>)
-      for _, job in rx:incoming() do
-        local sub = 0
-        for i = 1, #job.nums do sub = sub + job.nums[i] end
-        job.reply:send(sub)
-      end
-    end, jobs_rx)
-  end
-
-  for i = 1, 5 do jobs_tx:send(Job({ i, i * 10 }, res_tx)) end
-  jobs_tx:close()
-  local errs = pool:wait()
-  res_tx:close()
-  local total = 0
-  case async.join(col)
-  when succeeded(v) then total = v
-  else raise "collector failed"
-  end
-  if #errs > 0 then errs[1]:raise() end
-  if total ~= 165 then raise "bad total: " .. total end
-  io.print("total = " .. total)
-  return 0
-end
-```
-
-## Standalone threads, `Thread:task()` & `thread.Group`
-
-- **`thread.spawn`..`spawn_five`:** Snapshots `entry` + args sync before OS start. Worker loads `titan.thread`, runs `entry` as root Task in `async.loop()` (keeps `long double`/x87); sibling Tasks/handles keep loop alive after root returns. Uncaught error/bad return records `failed(Error(err, traceback))` (unencodable error -> string) and calls `async.request_exit(0)`.
-- **`ThreadStatus<|R|>` & `Error`:** `running()`, `succeeded(v)`, `failed(err)`, `cancelled(reason)` + `:as_string()`, `:has_finished()`, `:has_succeeded()`, `:has_failed()`, `:has_cancelled()`. `Error`: `const error: value`, `const traceback: string`, `:raise()`.
-- **`join()`, `cancel()`, observation:** `join()` needs a Task, awaits finish + OS join, caches `ThreadStatus<|R|>` without raising (join error -> `OperationError` `"thread.join"`, retryable). `cancel(reason?)` latches first host reason (`nil`/unencodable -> `simple("cancelled")`; child's sticky reason wins; pre-entry cancel -> `cancelled(reason)`). Unobserved failures log to `stderr` at GC (`status()` after finish/`join()`/`task()`/`Group` observe); finalized handles raise `"thread handle was finalized"`.
-- **`Thread:task(): async.Task<|R, value|>`:** Memoized proxy resolving `R`, rethrowing `Error:raise()`, forwarding cancel (`simple("cancelled")` if uncancelled body failed). Prearmed native barrier publishes terminal status/listeners **only after** child cleanup + OS join; first cancel on unfinished proxy wins even during join.
-- **Proxy join error & state close:** Join error escapes `async.loop()` as `OperationError` `"async.native_retirement.retire"` (retry next `async.loop()`); state close forwards cancel (`simple("async Runtime abandoned at Lua state close")`) without blocking join.
-- **`thread.group(limit?, propagate_errors?)`:** `limit <= 0` raises `"group limit must be positive"` (`nil` = unbounded); `propagate_errors` (default `false`) cancels group (`simple("group thread failed")`) on first error and turns queued/later `spawn*` into no-ops.
-- **`Group` spawn/wait/retry:** `spawn`..`spawn_three` queue FIFO at `limit` (cancelled waiters withdraw, passing granted slots). `cancel(reason?)` latches first reason; `wait(): {Error}` returns errors in completion order (proxy `stderr` visible). Pre-start error returns slot; post-start proxy/listener error keeps admitted `Thread` + slot for `wait()` retry.
-
-## `TransferValue`, closures, custom hooks & handoff
-
-- **Allowed & policy:** Scalars (exact kind/`-0.0`), NUL-safe strings, borrowed ptrs/C funcs (retain nothing), public all-public `record`/`union`, hooked public records, Titan closures, `thread` endpoints (in scope). `from_value(v)` keeps policy; `from_closure_payload(mod, entry, data)` defers checks to `:to_value()`.
-- **`value`/erased fields:** Carry scalars/strings/public nominals/Arrays (`TitanValue`; callables/Maps/Interfaces raise `protobuf: unsupported dynamic value`); packet decode loads declaring modules on demand, standalone `:to_value()` only root's module.
-- **Closures & custom hooks:** Top-level/local functions, lambdas, bound concrete methods, adapters transfer; captured `TransferValue` stays wrapped. Public records (incl. `local` fields) declare public `R:to_transfer_payload(): string` and `R.from_transfer_payload(payload: string): R` (incomplete/mismatched pairs raise instead of protobuf fallback; use `strings.pack`/`unpack` or `protobuf.serialize_fields`/`deserialize_fields`).
-- **Manual-handoff inventory:** *`discard_transfer_payload(payload): integer`* (live Lua state, no Runtime/Task; consumes even on error): `uv.tcp_t`, `uv.pipe_t`, `net`/`ssl`/`websocket.Connection`, `http.Exchange`/`UpgradedStream`, `os.InputStream`/`OutputStream`. *Adopt + `:close()` (no discard):* `fs.File`, `os.InputOutputStream`, `sqlite3.Connection`. *Untransferable:* listeners, `fs.Watcher`, `os.Process`, split HTTP req/resp, SQLite statements/cursors.
-- **5 handoff rules:** (1) Encode detaches source (unused stdio stays usable). (2) Adopt once; never copy/drop/double-adopt. (3) Recover/dispose failed sends (retain `TransferValue` for `async.Receiver`). (4) Post-detach composite error disposes built-in resource without rollback (`os.InputOutputStream` keeps first pipe on second error). (5) Sync/no Task; UV adapters need active non-closing Runtime on both hooks (`uv.tcp_t`/`pipe_t`: initialized loop on encode, active Runtime on decode).
-- **Raw packets & scopes:** `decode_message(raw)` (Titan-only): non-captured `foreign *void` local + immediate `defer transfer.discard_message(raw)` (clears slot on return/error; never `ffi.free`; `copy_message` returns `nil` with attachments). `attach_resource` reserves before C-only `retain` -> 4B LE slot (`0..0xfffffffe`; `0xffffffff` invalid); `claim_resource` checks width/bounds/`expected_release`/unclaimed. Scope never inherits across Tasks/Coroutines; never hold `register_resource` decode `context` past return (pooled reuse undetected).
-
-```titan
-local async = import "async"
-local io = import "io"
-local strings = import "string"
-local thread = import "thread"
-local timer = import "timer"
-local transfer = import "transfer"
-
-record Token
+record Tok
   local const tag: string
   local const seq: integer
 end
-
-function Token.new(tag: string, seq: integer): Token return { tag = tag, seq = seq } end
-function Token:label(): string return self.tag .. "#" .. self.seq end
-function Token:to_transfer_payload(): string return strings.pack("<i8s4", self.seq, self.tag) end
-function Token.from_transfer_payload(payload: string): Token
-  local seq: integer, tag: string = strings.unpack("<i8s4", payload)
-  return Token(tag, seq)
+function Tok.new(t: string, s: integer): Tok return { tag = t, seq = s } end
+function Tok:to_transfer_payload(): string return strings.pack("<i8s4", self.seq, self.tag) end
+function Tok.from_transfer_payload(p: string): Tok
+  local s: integer, t: string = strings.unpack("<i8s4", p); return Tok(t, s)
 end
-
-function main(args: {string}): integer
-  local counter = 10
-  local tok = Token("job", 1)
-  local worker = thread.spawn_one(function (t: Token): string
-    counter = counter + 5
-    return t:label() .. ":" .. counter
-  end, tok)
-  counter = 99 -- origin mutation does not affect worker's snapshot
-
-  local deadline = async.run(function (): nil timer.sleep(500); return nil end)
-  local out = ""
-  case async.any_two(worker:task(), deadline)
-  when first(res) then deadline:cancel(); async.join(deadline); out = res
-  when second() then worker:cancel(); worker:join(); raise "timeout"
-  when none() then raise "worker failed"
+function main(_: {string}): integer
+  local jtx, jrx = thread.channel<|Job|>(2); local rtx, rrx = thread.channel<|integer|>(2)
+  local col = async.run(function (): integer local s = 0; for _, v in rrx:incoming() do s = s + v end; return s end)
+  local g = thread.group(2, true)
+  for _ = 1, 2 do
+    g:spawn_one(function (rx: thread.Receiver<|Job|>)
+      for _, j in rx:incoming() do
+        local s = 0; for i = 1, #j.nums do s = s + j.nums[i] end; j.reply:send(s)
+      end
+    end, jrx)
   end
-
-  local copy: Token = transfer.TransferValue.from_value(tok):to_value()
-  if out ~= "job#1:15" or counter ~= 99 or copy:label() ~= "job#1" then raise "bad: " .. out end
-  io.print(out)
+  for i = 1, 5 do jtx:send(Job({ i, i * 10 }, rtx)) end
+  jtx:close(); local errs = g:wait(); rtx:close()
+  local tot = 0; case async.join(col) when succeeded(v) then tot = v else raise "col" end
+  if #errs > 0 then errs[1]:raise() end
+  local n, tok = 10, Tok("job", 1)
+  local w = thread.spawn_one(function (t: Tok): string n = n + 5; return t.tag .. ":" .. n end, tok)
+  n = 99; local out = ""
+  case async.join(w:task()) when succeeded(r) then out = r else raise "fail" end
+  local cp: Tok = transfer.TransferValue.from_value(tok):to_value()
+  if tot ~= 165 or out ~= "job:15" or n ~= 99 or cp.tag ~= "job" then raise "bad" end
   return 0
 end
 ```
 
-## Pre-delivery verification checklist
+## Pre-delivery checklist
 
-- [ ] `thread` native-only; browser `transfer` is same-instance/sync `lua.Lua` only.
+- [ ] Browser `titan.thread`: COOP/COEP/CORP (`TITAN_BROWSER_CAPABILITY`), `importsModule`, `--cross-origin-isolated`, non-destructive refusal of `fs.File`/`sqlite3.Connection`.
 - [ ] Wrap Arrays in public `record`/`union`; no top-level Arrays/Maps/Interfaces/`local` nominals/Lua closures/cycles.
-- [ ] Close shared `Sender` after `pool:wait()`; drain fan-in concurrently; `Receiver:close()` breaks cycles; `msg?` in `incoming()` if `nil` valid.
-- [ ] Retire `Thread`s (`join()`/terminal `task()`) & `Group:wait()` before freeing state/leaving tests; `defer`-cancel child Tasks; no `uv.mutex_t` across yields.
-- [ ] Adopt/dispose handoffs once & drain before closing receivers; sync/finalizer-first hooks; `defer transfer.discard_message(raw)` on `decode_message(raw)`; pass `titanc --test`.
+- [ ] Close reply `Sender` after `pool:wait()`; drain fan-in concurrently; `Receiver:close()` breaks cycles; `msg?` in `incoming()`.
+- [ ] Retire `Thread`s (`join()`/`task()`) & `Group:wait()` pre-free/exit; `defer`-cancel children; no `uv.mutex_t` across yields.
+- [ ] Adopt/dispose handoffs once; sync/finalizer-first hooks; `defer transfer.discard_message(raw)` on `decode*_message`; pass `--test`.
