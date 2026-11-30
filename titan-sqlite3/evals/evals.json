@@ -32,7 +32,7 @@
         {
           "id": "sql01-a1-lifo-defer-and-local-connection",
           "concept_ids": [
-            "titan-sqlite3:inv-1-native-only-async-task",
+            "titan-sqlite3:inv-1-native-browser-async-task",
             "titan-sqlite3:inv-2-single-inflight-cursor-locks",
             "titan-sqlite3:inv-3-lifo-defer-close",
             "titan-sqlite3:connections-statements-cursors-errors-cancellation",
