@@ -57,12 +57,13 @@ function main(args: {string}): integer
     end
   end
 
-  -- 4. Transfer rules: closure snapshot, top-level Array rejection, standalone endpoint rejection
+  -- 4. Transfer rules: closure snapshot, direct top-level Array round-trip, Map & standalone endpoint rejection
   local snap = hp.verify_transfer_rules(7)
   if snap.worker_value ~= 17 or snap.caller_value ~= 1007 then
     fail("snapshot values mismatch: w=" .. snap.worker_value .. " c=" .. snap.caller_value)
   end
-  if not snap.direct_array_rejected then fail("top-level Array should be rejected by TransferValue") end
+  if not snap.direct_array_ok then fail("top-level Array should round-trip directly via TransferValue") end
+  if not snap.map_rejected then fail("Map should be rejected by TransferValue") end
   if not snap.standalone_endpoint_rejected then fail("standalone endpoint should be rejected outside packet scope") end
 
   -- 5. Channel semantics: Sender:close preserves buffer, try_send full false, Receiver:close discards, nil payloads
