@@ -4,13 +4,14 @@ Rules for agents and contributors authoring, updating, or reviewing skills in `t
 
 ## 1. Topology & Hard Size Caps
 
-This repository maintains **17 skills** and **5 `references/*.md` files**. Every file must stay strictly within its hard line and byte cap (enforced by `scripts/check_skills.lua`; shorter is better—never pad):
+This repository maintains **18 skills** and **5 `references/*.md` files**. Every file must stay strictly within its hard line and byte cap (enforced by `scripts/check_skills.lua`; shorter is better—never pad):
 
 | Skill | `SKILL.md` Cap (L / B) | `references/*.md` Cap (L / B) |
 | --- | --- | --- |
 | `titan-programmer` | `<= 420 L` / `<= 20,000 B` | — |
 | `titan-stdlib` | `<= 400 L` / `<= 19,000 B` | — |
 | `titan-ffi` | `<= 420 L` / `<= 20,000 B` | `runtime-lua-c-api.md` (`<= 220 L` / `11,000 B`), `browser-wasm-c-imports.md` (`<= 180 L` / `9,000 B`) |
+| `titan-dts-bindings` | `<= 330 L` / `<= 16,000 B` | — |
 | `titan-async` | `<= 400 L` / `<= 19,000 B` | `uv-and-native-adapters.md` (`<= 260 L` / `13,000 B`) |
 | `titan-networking` | `<= 390 L` / `<= 18,500 B` | `http-and-tls-details.md` (`<= 180 L` / `9,000 B`) |
 | `titan-tester` | `<= 330 L` / `<= 16,000 B` | `titan-repo-suites.md` (`<= 220 L` / `11,000 B`) |
@@ -66,4 +67,4 @@ Before finishing any edit, run:
 "$PREFIX/bin/lua" scripts/check_skills.lua --prefix "$PREFIX" --evals [skill...]
 ```
 
-The gate checks YAML frontmatter, `name == dir`, description lengths (`160–380`, Clause 1 `<= 110`), hard line/byte caps for all 17 `SKILL.md` + 5 `references/*.md` files, `H1 == 1`, zero `## Evaluation` headings, `skill://` and relative Markdown links, target-aware multi-file ```` ```titan ```` compile+run verification, `--evals` suite schema/symlink/PEM/zero-leak/blind-judge hygiene, and `git diff --check`. When adding or renaming a skill, update `README.md`, `AGENTS.md`, `scripts/check_skills.lua`, and (when pinning in `titan`) `titan/AGENTS.md` together.
+The gate checks YAML frontmatter, `name == dir`, description lengths (`160–380`, Clause 1 `<= 110`), hard line/byte caps for all 18 `SKILL.md` + 5 `references/*.md` files, `H1 == 1`, zero `## Evaluation` headings, `skill://` and relative Markdown links, target-aware multi-file ```` ```titan ```` compile+run verification (adjacent ```` ```typescript ```` `// file: <mod>.d.ts` blocks run through `titan-dts-gen` and feed `titan-browser-run --bindings` with adjacent default-export JS), `--evals` suite schema/symlink/PEM/zero-leak/blind-judge hygiene, and `git diff --check`. When adding or renaming a skill, update `README.md`, `AGENTS.md`, `scripts/check_skills.lua`, and (when pinning in `titan`) `titan/AGENTS.md` together.

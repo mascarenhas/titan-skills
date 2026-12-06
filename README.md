@@ -2,7 +2,7 @@
 
 Curated coding-agent skills for the [Titan](https://github.com/mascarenhas/titan) programming language, its standard library, C/Lua/Browser FFI, native and WebAssembly toolchains, and compiler/LSP tooling.
 
-## Topology (17 Skills + 5 On-Demand References)
+## Topology (18 Skills + 5 On-Demand References)
 
 Load `titan-programmer` before writing, editing, compiling, or reviewing `.titan` source, plus every applicable peer skill for the task's domain. Skills with multi-layer specialist material keep core rules in `SKILL.md` and gate deep references under `<skill>/references/` via explicit `skill://<name>/references/<file>.md` triggers.
 
@@ -10,7 +10,7 @@ Load `titan-programmer` before writing, editing, compiling, or reviewing `.titan
 | ---: | --- | --- | --- |
 | 1 | `titan-programmer` | — | Core language, types, `T?`/`value`, `#arr` holes, `const`/`local` records, unions, interfaces, generics, `defer`/`catch`/`gc.finalizable`, modules, basic `titanc`. |
 | 2 | `titan-stdlib` | — | Everyday stdlib: `string` (`writer()`, `pack`, `Regex`), `math`, `iteration`, `io`, `path`, `fs`, `os`, `gc`. |
-| 3 | `titan-ffi` | `runtime-lua-c-api.md`, `browser-wasm-c-imports.md` | Thin native C FFI (`foreign import`, `owned`, `foreign function`), thin browser JS bridge (`titan.browser`, `bindings.js`), Lua interop & `titan.lua`. |
+| 3 | `titan-ffi` | `runtime-lua-c-api.md`, `browser-wasm-c-imports.md` | Thin native C FFI (`foreign import`, `owned`, `foreign function`), thin browser JS bridge (`titan.browser` reflection manifests, `BrowserOptions`, `sync_callback`, `listen_*`, `HandleScope`, zero-copy sinks, `bindings.js`), Lua interop & `titan.lua`. |
 | 4 | `titan-async` | `uv-and-native-adapters.md` | Cooperative `async` Tasks, cancellation, `join*`/`all*`/`race*`/`any*`, `timer`, `async.channel`, `async.Receiver`, `coroutine`, browser async; `uv` adapters in reference. |
 | 5 | `titan-networking` | `http-and-tls-details.md` | `url`, `net` DNS/TCP, `ssl` TLS 1.2+, `http` client (native + browser `fetch`) & HTTP/1.1 server (`Exchange`). |
 | 6 | `titan-tester` | `titan-repo-suites.md` | Native `test_*(context: test.Context)`, assertions, `context:run`/`cleanup`, async tests, `titanc --test`/`--test-dir`/`--coverage`; Titan repo suites in reference. |
@@ -25,6 +25,7 @@ Load `titan-programmer` before writing, editing, compiling, or reviewing `.titan
 | 15 | `titan-websocket` | — | `titan.websocket` native & browser WS/WSS clients, HTTP/TLS server upgrades, framing, Ping/Close, reader duty, cleanup. |
 | 16 | `titan-reflect` | — | `titan.reflect` runtime inspection, nominal type descriptors, generic views, dynamic field access & construction. |
 | 17 | `titan-completion` | — | Compiler caret-transform completion (`completion.lua`), checker observation points, `analysis_only`, closed-world catalogs, LS completion internals. |
+| 18 | `titan-dts-bindings` | — | Curating upstream TypeScript `.d.ts` typings (`lib.dom`, `@types/three`, WebGL) into `titan-dts-gen` input, `@titan-*` JSDoc annotations, `TitanInt`, generated `.browser.titan`/`.bindings.mjs` wrappers, `composeBindings`, `titan-browser-run --bindings`/`--import-map`. |
 
 ## Mounting into `titan`
 

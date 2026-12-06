@@ -13,6 +13,7 @@ local CANONICAL_SKILLS = {
       ["runtime-lua-c-api.md"]      = { max_lines = 220, max_bytes = 11000 },
       ["browser-wasm-c-imports.md"] = { max_lines = 180, max_bytes =  9000 },
     } },
+  { name = "titan-dts-bindings",    max_lines = 330, max_bytes = 16000, refs = {} },
   { name = "titan-async",           max_lines = 400, max_bytes = 19000, refs = {
       ["uv-and-native-adapters.md"] = { max_lines = 260, max_bytes = 13000 },
     } },
@@ -480,7 +481,7 @@ local function check_whitespace_and_conflicts(rel_file, lines, add_err)
   end
 end
 
--- Extract companion fixture filename from line 1 of a c/js/mjs block.
+-- Extract companion fixture filename from line 1 of a c/js/mjs/typescript block.
 local function detect_companion_file(block)
   local first = block.body:match("^([^\n]*)") or ""
   if block.lang == "c" or block.lang == "h" then
@@ -492,6 +493,9 @@ local function detect_companion_file(block)
   elseif block.lang == "javascript" or block.lang == "js" or block.lang == "mjs" then
     local p = first:match("^//%s*file:%s*([%w%._/%-]+)")
            or first:match("^//%s*([%w%._/%-]+%.m?js)")
+    if p then return p, block.body end
+  elseif block.lang == "typescript" or block.lang == "ts" then
+    local p = first:match("^//%s*file:%s*([%w%._/%-]+%.d%.ts)%s*$")
     if p then return p, block.body end
   end
   return nil
@@ -719,30 +723,51 @@ local function compile_and_run_blocks(rel_file, parsed, prefix, keep_tmp, add_er
       if not bad_path then
         local companions = {}
         local browser_imports_mjs = nil
+        local dts_files = {}
+        local custom_bindings = {}
         -- Look at adjacent non-titan blocks in the same section without crossing another titan block.
+        local candidates = {}
         for dir = -1, 1, 2 do
           local j = idx + dir
           while parsed.blocks[j] and parsed.blocks[j].section_id == block.section_id
                 and parsed.blocks[j].lang ~= "titan" do
             local cname, cbody = detect_companion_file(parsed.blocks[j])
             if cname and validate_rel_fixture_path(cname) and not files[cname] then
-              if cname:match("%.h$") and foreign_headers[cname] then
-                companions[cname] = cbody
-              elseif cname:match("%.c$") then
-                local stem = cname:gsub("%.c$", ".h")
-                if foreign_headers[stem] or dir == -1 then
-                  companions[cname] = cbody
-                end
-              elseif cname:match("%.m?js$") and (uses_browser_api or has_browser_variant) then
-                if cbody:match("export%s+default") or cbody:match("%-%-imports") then
-                  companions[cname] = cbody
-                  browser_imports_mjs = cname
-                end
-              end
+              candidates[#candidates + 1] = { name = cname, body = cbody, dir = dir }
+              if cname:match("%.d%.ts$") then dts_files[#dts_files + 1] = cname end
             end
             j = j + dir
           end
         end
+        table.sort(dts_files)
+        -- `.d.ts` companions are generated with titan-dts-gen into browser-only
+        -- `<mod>.browser.titan` + `<mod>.bindings.mjs`; adjacent JS default
+        -- exports then become custom `--bindings` modules instead of `--imports`.
+        local has_dts = #dts_files > 0
+        for _, cand in ipairs(candidates) do
+          local cname, cbody, dir = cand.name, cand.body, cand.dir
+          if cname:match("%.h$") and foreign_headers[cname] then
+            companions[cname] = cbody
+          elseif cname:match("%.c$") then
+            local stem = cname:gsub("%.c$", ".h")
+            if foreign_headers[stem] or dir == -1 then
+              companions[cname] = cbody
+            end
+          elseif cname:match("%.d%.ts$") then
+            companions[cname] = cbody
+          elseif cname:match("%.m?js$") and has_dts then
+            if cbody:match("export%s+default") then
+              companions[cname] = cbody
+              custom_bindings[#custom_bindings + 1] = cname
+            end
+          elseif cname:match("%.m?js$") and (uses_browser_api or has_browser_variant) then
+            if cbody:match("export%s+default") or cbody:match("%-%-imports") then
+              companions[cname] = cbody
+              browser_imports_mjs = cname
+            end
+          end
+        end
+        table.sort(custom_bindings)
 
         local targets = {}
         if directive and directive:find("native", 1, true) then
@@ -754,7 +779,7 @@ local function compile_and_run_blocks(rel_file, parsed, prefix, keep_tmp, add_er
         if #targets == 0 then
           if has_native_variant and has_browser_variant then
             targets = { "native", "browser" }
-          elseif uses_browser_api or has_browser_variant then
+          elseif uses_browser_api or has_browser_variant or has_dts then
             targets = { "browser" }
           else
             targets = { "native" }
@@ -781,6 +806,32 @@ local function compile_and_run_blocks(rel_file, parsed, prefix, keep_tmp, add_er
           if cname:match("%.c$") then c_sources[#c_sources + 1] = full end
         end
         table.sort(c_sources)
+
+        local dts_ok = true
+        local browser_extra = {}
+        if browser_imports_mjs then
+          browser_extra[#browser_extra + 1] = "--imports " .. sh_quote(join_path(tmp, browser_imports_mjs))
+        end
+        if has_dts then
+          local dts_args = {}
+          for _, d in ipairs(dts_files) do dts_args[#dts_args + 1] = sh_quote(d) end
+          local gen_cmd = string.format("cd %s && %s %s -q -o . %s", sh_quote(tmp), native_env,
+            sh_quote(join_path(prefix, "bin/titan-dts-gen")), table.concat(dts_args, " "))
+          local gok, gcode, gout = run_capture(gen_cmd)
+          if not gok then
+            dts_ok = false
+            add_err(string.format("%s [titan-dts-gen failed, exit %d]:\n  cmd: %s\n  %s",
+              where, gcode, gen_cmd, (gout:gsub("\n", "\n  "))))
+          end
+          for _, d in ipairs(dts_files) do
+            local gen_js = join_path(tmp, (d:gsub("%.d%.ts$", ".bindings.mjs")))
+            browser_extra[#browser_extra + 1] = "--bindings " .. sh_quote(gen_js)
+          end
+          for _, cb in ipairs(custom_bindings) do
+            browser_extra[#browser_extra + 1] = "--bindings " .. sh_quote(join_path(tmp, cb))
+          end
+        end
+        local browser_extra_str = #browser_extra > 0 and (table.concat(browser_extra, " ") .. " ") or ""
 
         local trees, logical_mod = compute_trees_and_modules(files, order)
         local tree_paths = {}
@@ -812,7 +863,7 @@ local function compile_and_run_blocks(rel_file, parsed, prefix, keep_tmp, add_er
           end
         end
 
-        for _, target in ipairs(targets) do
+        for _, target in ipairs(dts_ok and targets or {}) do
           local is_browser = (target == "browser")
           local out_dir = join_path(tmp, is_browser and "out-browser" or "out-native")
           mkdir_p(out_dir)
@@ -828,10 +879,8 @@ local function compile_and_run_blocks(rel_file, parsed, prefix, keep_tmp, add_er
               target_env, sh_quote(titanc), target_flag, common_str,
               sh_quote(out_dir), sh_quote(exe), table.concat(tmods, " "))
             if is_browser then
-              local imp = browser_imports_mjs
-                and ("--imports " .. sh_quote(join_path(tmp, browser_imports_mjs)) .. " ") or ""
               run_cmd = string.format("%s %s --root %s %s%s",
-                target_env, sh_quote(browser_run), sh_quote(tmp), imp, sh_quote(exe))
+                target_env, sh_quote(browser_run), sh_quote(tmp), browser_extra_str, sh_quote(exe))
             else
               run_cmd = string.format("%s %s", target_env, sh_quote(exe))
             end
@@ -842,10 +891,8 @@ local function compile_and_run_blocks(rel_file, parsed, prefix, keep_tmp, add_er
               target_env, sh_quote(titanc), target_flag, common_str,
               sh_quote(out_dir), sh_quote(exe), sh_quote(main_mod))
             if is_browser then
-              local imp = browser_imports_mjs
-                and ("--imports " .. sh_quote(join_path(tmp, browser_imports_mjs)) .. " ") or ""
               run_cmd = string.format("%s %s --root %s %s%s",
-                target_env, sh_quote(browser_run), sh_quote(tmp), imp, sh_quote(exe))
+                target_env, sh_quote(browser_run), sh_quote(tmp), browser_extra_str, sh_quote(exe))
             else
               run_cmd = string.format("%s %s", target_env, sh_quote(exe))
             end
@@ -1499,7 +1546,7 @@ local function main()
     for _, name in ipairs(requested) do
       local spec = SKILL_BY_NAME[name]
       if not spec then
-        io.stderr:write("error: unknown skill '" .. name .. "' (not in canonical 17-skill topology)\n")
+        io.stderr:write("error: unknown skill '" .. name .. "' (not in canonical 18-skill topology)\n")
         os.exit(2)
       end
       target_specs[#target_specs + 1] = spec
@@ -1528,7 +1575,7 @@ local function main()
       for _, entry in ipairs(top_entries) do
         if is_dir(join_path(repo_dir, entry)) and file_exists(join_path(repo_dir, entry .. "/SKILL.md")) then
           if not SKILL_BY_NAME[entry] then
-            add_err("unexpected skill directory outside canonical 17-skill topology: " .. entry)
+            add_err("unexpected skill directory outside canonical 18-skill topology: " .. entry)
           end
         end
       end

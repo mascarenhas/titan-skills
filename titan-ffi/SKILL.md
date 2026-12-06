@@ -1,15 +1,15 @@
 ---
 name: titan-ffi
-description: Use for Titan C FFI/headers, callbacks, Lua interop (titan.lua), or browser JS (titan.browser, bindings.js). Covers foreign import/function, owned C storage, SDL/Cairo/Canvas/DOM/Three.js wrappers, require/lua.new, Wasm host imports, and runtime Lua C API; use titan-application for builds/deploy, titan-async for libuv/Tasks, skip plain C-backed stdlib use.
+description: Use for Titan C FFI/headers, callbacks, Lua interop (titan.lua), or browser JS (titan.browser, bindings.js). Covers foreign import/function, owned C storage, SDL/Cairo wrappers, browser listen_*/HandleScope/sinks, require/lua.new, Wasm host imports, runtime Lua C API; use titan-dts-bindings for .d.ts typings, titan-application for deploy, titan-async for Tasks.
 ---
 
 # Titan FFI, Lua Interop, and Browser JS Bindings
 
-C headers/types/callbacks (`foreign import`/`foreign function`), Lua interop (`require`, `import "lua"`), browser JS/Wasm (`import "browser"`), or runtime Lua C API. Pairs: `titan-programmer`, `titan-async`, `titan-application`, `titan-protobuf`, `titan-tester`.
+C headers/types/callbacks (`foreign import`/`foreign function`), Lua interop (`require`, `import "lua"`), browser JS/Wasm (`import "browser"`), or runtime Lua C API. Pairs: `titan-programmer`, `titan-async`, `titan-application`, `titan-protobuf`, `titan-tester`, `titan-dts-bindings`.
 
 ## Non-negotiable invariants
 
-1. **Thin Primitive-Only Foreign C & `bindings.js` Boundary:** BOTH native C shims/`foreign import` wrappers (SDL, Cairo, C libs) **and** browser `bindings.js` (`titan.browser` for Canvas 2D, Three.js, WebGL, DOM) MUST wrap **raw library primitives only**. Permitted: capability lookup, `BrowserValue` marshalling, `browser.pin`/unpin, handle/request/listener teardown, raw host event forwarding. Forbidden in C shims/`bindings.js`: rendering loops, scene/UI composition, layout/styling policy, state machines, event policy—keep those in multi-module `.titan`.
+1. **Thin Primitive-Only Foreign C & `bindings.js` Boundary:** BOTH native C shims/`foreign import` wrappers (SDL, Cairo) **and** browser `bindings.js` MUST wrap **raw library primitives only**: capability lookup, marshalling, pinning, handle/listener teardown, raw event forwarding. Rendering loops, scene/UI composition, styling, state machines, and event policy stay in multi-module `.titan`.
 2. **Unsafe Boundary & Narrow Owners:** `foreign import`, `foreign function`, raw pointers, and `titan.lua` are unsafe. Hold raw handles in `local` fields of exported `record`s (no `RawX`/ID registries), pair with `defer` (non-yielding `gc.finalizable` only for sync release), and expose ordinary Titan types.
 3. **No Closures as C Callbacks:** Titan closures cannot become C function pointers; write top-level `[local] foreign function` (C-only, no `L`/`M`/GC/raises). On browser, invoke Titan sync from C via `browser.pin` + `titan_browser_call_sync`.
 4. **Owned Bytes vs. Borrowed Pointers:** `owned *T`/`owned T[]` are GC-freed raw-byte userdata with **no C destructor** (counted primitive `owned T[]` transfers via `TransferValue.is_owned_foreign_array`; `owned *T` & non-primitive `owned T[]` stay local). Borrowed pointers never retain their owner. `value as foreign *T` is an unchecked lightuserdata/nil cast.
@@ -17,6 +17,7 @@ C headers/types/callbacks (`foreign import`/`foreign function`), Lua interop (`r
 6. **Conditional reference reads:**
    - **MUST read `skill://titan-ffi/references/runtime-lua-c-api.md`** before writing/auditing stdlib/runtime `lua_*`/`luaL_*`, runtime C shims, or authored browser-runtime JS (`titan-browser.mjs`, `titan-wasm-factory.mjs`).
    - **MUST read `skill://titan-ffi/references/browser-wasm-c-imports.md`** before compiling browser `--c-source` helpers, `TITAN_WASM_IMPORT`/`create({ imports })`, sync C callbacks (`browser.pin` + `titan_browser_call_sync`), or Wasm-EH `longjmp`.
+   - **MUST read `skill://titan-dts-bindings`** before binding upstream TypeScript APIs (DOM, Canvas 2D, WebGL, Three.js): generate wrappers with `titan-dts-gen`.
 
 ## Start with the right tool
 
@@ -26,9 +27,8 @@ C headers/types/callbacks (`foreign import`/`foreign function`), Lua interop (`r
 | C callback (`qsort`, toolkit) | Top-level `[local] foreign function` (never a Titan closure) |
 | Passed Lua fn / dynamic Lua | Typed `function (...)` param; `local lua = import "lua"` (`load`, `require`, `new()`) |
 | Weak maps / libuv `uv.native_*` | `import "gc"` (`titan-stdlib`); `import "uv"` (`titan-async`; never `foreign import` libuv) |
-| Browser JS/Canvas/Three.js/DOM | `local browser = import "browser"` (thin primitive `bindings.js` only) |
+| Browser JS/Canvas/Three.js/DOM | `titan-dts-gen` wrappers (`titan-dts-bindings`) + `import "browser"` primitives |
 | Portable typed copies (JS/native) | `local protobuf = import "protobuf"` (`titan-protobuf`) |
-| Browser C helpers / runtime `lua_*` | `references/browser-wasm-c-imports.md` / `references/runtime-lua-c-api.md` |
 
 ## C FFI: headers, types, calls, casts, and storage
 
@@ -85,11 +85,9 @@ end
 
 ## Browser JavaScript bindings (`titan.browser`)
 
-**Thin primitive-only `bindings.js` (Invariant #1):** Wrap raw Canvas 2D, Three.js, WebGL, and DOM primitives + bridge plumbing (capability lookup, `BrowserValue` marshalling, `browser.pin`/teardown, raw event forwarding) only; keep rendering, scene/UI composition, styling, state machines, and event policy in multi-module `.titan`.
+`local browser = import "browser"` is `--target browser` only (Invariant #1 governs `bindings.js`). Never cast closures to addresses, touch `lua_State *`, or use `externref`. Deploy: `titan-application`; Tasks/`callTask`: `titan-async`; C helpers/`create({ imports })`/sync C callbacks: **MUST read** `skill://titan-ffi/references/browser-wasm-c-imports.md`.
 
-`local browser = import "browser"` is `--target browser` only. Never cast closures to addresses, touch `lua_State *`, use `externref`, or add sync JS→Titan calls. Builds/deploy: `titan-application`; Tasks/`callTask`: `titan-async`; C helpers/`TITAN_WASM_IMPORT`/`create({ imports })`/sync C callbacks: **MUST read** `skill://titan-ffi/references/browser-wasm-c-imports.md`.
-
-- **Lookup & `BrowserError`:** `browser.binding(name)` looks up literal keys in `create({ bindings })` (no globals/`eval`; bind `this` in JS; keeps `false`/`0`/`null`/`undefined`). `titan:*` keys are SDK-reserved (`TypeError`; incl. link-gated `titan:process` & `titan:thread`)—use `timer`/`os`/`http`/`websocket`/`thread`. Throwing bindings raise `browser.BrowserError` (`const message: string`, `const thrown: BrowserHandle`); catch `error is browser.BrowserError` and call `err:close()`. Handle-creation failure raises a string; traps/aborts/protocol errors poison the instance.
+- **Lookup & `BrowserError`:** `browser.binding(name)` looks up literal keys in `create({ bindings })` (no globals/`eval`; bind `this` in JS; keeps `false`/`0`/`null`/`undefined`). `titan:*` keys are SDK-reserved (`TypeError`)—use `timer`/`os`/`http`/`websocket`/`thread`. Throwing bindings raise `browser.BrowserError` (`const message: string`, `const thrown: BrowserHandle`); catch `error is browser.BrowserError` and call `err:close()`. Handle-creation failure raises a string; traps/aborts/protocol errors poison the instance.
 - **`target:call(...: BrowserValue): BrowserValue` marshalling (strict runtime type):**
 
 | JS (in) | `BrowserValue` | JS (out) | Trap |
@@ -97,65 +95,53 @@ end
 | `null`/`undefined` | `is_nil()` | `null` | `undefined` → `null` |
 | `boolean` | `is_boolean(boolean)` | `boolean` | — |
 | Signed i64 `BigInt` (`5n`) | `is_integer(integer)` | `BigInt` | `Number` `5` → `is_float(5.0)`; overflow → `TypeError` |
-| `Number` | `is_float(float)` | `Number` | Keeps `NaN`, `-0` |
+| `Number` | `is_float(float)` | `Number` | Keeps `NaN`, `-0`; `BrowserValue.safe_int(n)`/`v:as_safe_int()` for exact `±(2^53-1)` |
 | UTF-16 `string` | `is_string(string)` (UTF-8) | `string` | Lone surrogates → `TypeError`; bad UTF-8 raises |
 | `Uint8Array` | `is_bytes(string)` (copied) | `Uint8Array` | Arbitrary bytes (incl. NULs) |
 | Titan callable wrapper | `is_callable(fn)` | Same wrapper (`===`) | Recovers original closure & captures |
 | Object/Array/fn/Promise | `is_handle(BrowserHandle)` | Underlying JS value | Holding `Promise` never observes rejections |
 
-- **Handles, callables, requests & copies:** `BrowserHandle`/`BrowserRequest` have idempotent `:close()` (state-owned; handles finalize, state close retires rest). Use `defer h:close()` locally; `main`'s `defer`s run before `drain()`/events, so store callback handles on a long-lived owner closed at teardown/`dispose()`. Export `function(...: BrowserValue): BrowserValue` via `is_callable(fn)` (bound `self:m`/lambda, never `self.m`). JS→Titan calls (`instance.call`/`fn.call`) return Promises (raises reject `TITAN_BROWSER_TITAN`); `call`/`callTask`/`drain` inside a binding rejects `TITAN_BROWSER_REENTRY` (use `notify()` + `drain()`). Callables stay pinned via JS wrapper (`wrapper.release()`—sync, idempotent, safe in bindings), active `start`/`listen`, or `BrowserPin`. Break JS↔Lua cycles via `release()`, `:close()`, and `await instance.dispose()` in `finally`. `start(ok, fail, ...)` expects `{ kind: "detachable"|"retained", promise, cancel? }` (`ok(val)`, `fail(msg, thrown)`); `listen(ok, fail, ...)` expects `{ kind: "listener", subscribe(emit): unregister }` (FIFO; cancel/close drops remaining events). `browser.failure_text(msg, thrown)` closes `thrown` and returns `msg`; uncaught `ok`/`fail` errors hit `onNotificationError`; `start`/`listen` during `dispose()` raise `BrowserError("browser state is closing")`. Copied nominals/Arrays: `protobuf.portable` (`describe()` as `is_string`, `encode()` as `is_bytes`, `titan-protobuf.mjs`—`titan-protobuf`). `lua.new()` loads `titan.browser` (`is_owner() == false`, no Tasks).
+- **Handles, callables & requests:** `BrowserHandle`/`BrowserRequest` have idempotent `:close()`. `main`'s `defer`s run before `drain()`/events, so keep callback handles on a long-lived owner closed at teardown/`dispose()`. Export `function(...: BrowserValue): BrowserValue` via `is_callable(fn)` (bound `self:m`/lambda, never `self.m`); JS→Titan `instance.call`/`fn.call` return Promises (raises reject `TITAN_BROWSER_TITAN`; inside a binding `TITAN_BROWSER_REENTRY`—use `notify()` + `drain()`). Callables stay pinned via JS wrapper (`wrapper.release()`), active `start`/`listen`, or `BrowserPin`; break cycles via `release()`, `:close()`, `await instance.dispose()`. `start(ok, fail, ...)` expects `{ kind: "detachable"|"retained", promise, cancel? }`; `listen(ok, fail, ...)` expects `{ kind: "listener", subscribe(emit): unregister }` (FIFO). `browser.failure_text(msg, thrown)` closes `thrown`, returns `msg`. `lua.new()` loads `titan.browser` (`is_owner() == false`, no Tasks).
+- **Runtime primitives (prefer over custom JS):**
+
+| Primitive | Contract |
+| --- | --- |
+| `h:get(m)`/`set(m, v)`/`invoke(m, ...)`/`construct(...)`/`instance_of(c)`/`get_path`/`set_path`/`invoke_path(a, b, ...)`; `invoke_async`/`call_async`/`await_promise` | Denied unless the version-1 `create({ reflection })` manifest (`brands` by `ctor`/`prototype`/`target`/`nominal`, `binding*` policies) grants the member; `titan-dts-gen` emits it |
+| `BrowserOptions()` + `:set_<kind>(k, v)`/`:set_opt_<kind>` → `Val.is_options(bag)` | Depth ≤ 2, ≤ 64 pairs, keys ≤ 256 bytes |
+| `browser.sync_callback(fn)` → `Val.is_sync_callable(cb)` | JS may call `fn` synchronously; `fn` never yields/suspends; nesting ≤ 16; `cb:close()` explicitly |
+| `listen_dom_events(target, {DomEventSpec}, on_event, on_error, cfg?)`, `listen_raf(on_frame, on_error?, signal?)`, `listen_resize(target, on_resize, on_error?, box?, signal?)` | Coalescing `BrowserRequest`s; target needs `domObserve` (+ `domPrevent`/`domExtract`); events arrive as `(type, timestamp, prevented, family fields...)` |
+| `browser.HandleScope()` + `defer scope:close()` | LIFO owner: `acquire_*(factory)`, `track_handle/request/sync_callback/cleanup`, `detach_*`, `move_to` |
+| `blob_from_bytes`, `image_data_from_rgba`, `typed_array_alloc(kind, n)`, `typed_array_write_*`, `webgl_buffer_sub_data*`, `webgl_tex_sub_image_2d*`, `*_owned_*` | Zero-copy sinks from strings/`owned` arrays; targets need `bufferWrite`; `create({ directBlobBorrow: true })` lets Blob sinks borrow non-shared memory |
 
 ```titan
--- file: counter_bridge.titan
 local browser = import "browser"
 local type Val = browser.BrowserValue
 
-record Counter
+record CounterView
   local count: integer
-  local const set_text: browser.BrowserHandle
-  local listener: browser.BrowserRequest?
+  local const label: browser.BrowserHandle
+  local const scope: browser.HandleScope
 end
 
-local function Counter:on_click(...: Val): Val
-  case ...[1]
-  when is_integer(d) then self.count = self.count + d; self:render(); return Val.is_integer(self.count)
-  end
-  raise "expected BigInt"
+local function CounterView:on_click(...: Val): Val -- ("click", timestamp, ...)
+  self.count = self.count + 1
+  self.label:set("textContent", Val.is_string("Count: " .. self.count))
+  return Val.is_nil()
 end
 
-function Counter.mount(): Counter
-  local self = Counter { count = 0, set_text = browser.binding("set_text"), listener = nil }
-  local ok = false; defer if not ok then self:close() end
-  local on_click = browser.binding("on_click"); defer on_click:close()
-  self.listener = on_click:listen(self:on_click, function(...: Val): Val
-    browser.failure_text(...[1], ...[2]); return Val.is_nil()
-  end)
-  self:render(); ok = true; return self
+local function on_error(...: Val): Val
+  browser.failure_text(...[1], ...[2]); return Val.is_nil()
 end
 
-function Counter:render(): boolean
-  self.set_text:call(Val.is_string("Count: " .. self.count)); return true
-catch
-  if error is browser.BrowserError then local e: browser.BrowserError = error; e:close(); return false end
-  raise
+function CounterView.mount(button: browser.BrowserHandle, label: browser.BrowserHandle): CounterView
+  const self = CounterView { count = 0, label = label, scope = browser.HandleScope() }
+  self.scope:track_handle(label)
+  self.scope:track_request(browser.listen_dom_events(button,
+    { browser.DomEventSpec { type = "click" } }, self:on_click, on_error))
+  return self
 end
 
-function Counter:close()
-  local r? = self.listener
-  if r then self.listener = nil; r:close() end
-  self.set_text:close()
-end
-```
-
-```javascript
-// Thin bindings.js: raw DOM/event primitives only (BigInt 1n -> Titan integer).
-export const makeBindings = (el, btn) => ({
-  set_text(s) { el.textContent = s; },
-  on_click: () => ({ kind: "listener", subscribe(emit) {
-    const fn = () => emit(1n); btn.addEventListener("click", fn);
-    return () => btn.removeEventListener("click", fn);
-  }}),
-});
+function CounterView:close() self.scope:close() end
 ```
 
 ## Lua interoperability and `titan.lua`
@@ -184,5 +170,5 @@ end
 - [ ] Native C shims and `bindings.js` wrap raw primitives only; rendering, scene/UI, styling, and event policy live in `.titan`.
 - [ ] Raw C handles live in `local` record fields (no `RawX`/ID registries) with `defer` cleanup (`gc.finalizable` only for sync release).
 - [ ] C variadics cast `integer` args explicitly; C-mode ops cast to `integer` first; C callbacks use `[local] foreign function`.
-- [ ] Browser ints cross as `BigInt` (`5n`), `BrowserError` calls `err:close()`, local handles/requests use `defer :close()`, cycles break via `release()`/`:close()`/`dispose()`.
+- [ ] Browser ints cross as `BigInt` (`5n`) or `safe_int` Numbers; `BrowserError` calls `err:close()`; handles/requests/sync callbacks close via `defer` or `HandleScope`; upstream TS APIs go through `titan-dts-gen`.
 - [ ] Runtime `lua_*` follows `references/runtime-lua-c-api.md`; browser Wasm imports follow `references/browser-wasm-c-imports.md`; native and `--target browser` examples compile cleanly.
