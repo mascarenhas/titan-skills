@@ -1,6 +1,6 @@
 ---
 name: titan-package
-description: Use when packaging, publishing, testing, or uninstalling reusable Titan libraries as LuaRocks rocks. Covers format 3.0 rockspecs, titan-install/titan-uninstall, dist/{modules,include,lib} staging, common-prefix providers, source-only vs compiled rocks, and DSO binary compatibility; use titan-application for standalone native or browser apps.
+description: Use when packaging, publishing, testing, or uninstalling reusable Titan libraries as LuaRocks rocks. Covers format 3.0 rockspecs, titan-install/titan-uninstall, dist/{modules,browser,include,lib}, common-prefix providers, --export-lib, source vs compiled rocks, and DSO compatibility; use titan-application for standalone apps.
 ---
 
 # Titan library packaging and distribution
@@ -11,7 +11,7 @@ Package, test, publish, and uninstall reusable Titan libraries as LuaRocks rocks
 
 1. **Rock name vs logical name & common-prefix providers:** Keep lowercase rock names (`titan-cui`) separate from logical module names (`cui`, `cui.box`). Neither rock name nor `package.cpath` controls Titan lookup—**never** add `lib/titan/0.6` to `package.cpath`. Multi-root builds (`titanc pkg.a pkg.b`) emit one provider named for the **longest common dotted prefix** (`pkg.so`/`.a` Unix, `pkg.dll` Windows, `pkg.a` browser); unrelated roots fail. Bare `titan` is reserved for Lua's support module.
 2. **No `--static` on libraries; never embed external Titan deps:** Build libraries in ordinary mode with explicit roots (Unix `.so`+`.a`, Windows `.dll` only, browser `.a` only—refusing native companions). `--static` is **rejected** on every final no-main library (`-c --static` compiles executable-bound objects only). Declare external Titan packages in `dependencies` (`"lua ~> 5.5"`, `"titan ~> 0.6"`).
-3. **`$(PREFIX)` vs `$PREFIX`, `dist/` staging & `titan-install`:** In format `3.0` rockspecs, `$(PREFIX)` is the rock's private version dir (`<tree>/lib/luarocks/rocks-5.5/<rock>/<ver>`), **not** shell `$PREFIX` or SDK root; `$(SCRIPTS_DIR)` is `<tree>/bin`. Stage only final regular files under `$(PREFIX)/dist/{modules,include,lib}` (no `build/`, `.c`/`.o`/`.titan`/`.titan-links`, `dist/bin/`, symlinks, or `dist/include/titan/`) and run `titan-install --path "$(PREFIX)"` (`titan-install.bat` Windows; no `--module`). Rockspecs run in empty `_ENV` (`table` is `nil`; use literals and `..`).
+3. **`$(PREFIX)` vs `$PREFIX`, `dist/` staging & `titan-install`:** In format `3.0` rockspecs, `$(PREFIX)` is the rock's private version dir (`<tree>/lib/luarocks/rocks-5.5/<rock>/<ver>`), **not** shell `$PREFIX`; `$(SCRIPTS_DIR)` is `<tree>/bin`. Stage final regular files under `$(PREFIX)/dist/{modules,browser,include,lib}` (no `build/`, `.c`/`.o`/`.titan-links`, `dist/bin/`, symlinks, or `dist/include/titan/`) and run `titan-install --path "$(PREFIX)"` (`titan-install.bat` Windows). Empty `_ENV` in rockspecs.
 4. **Removal & physical ownership (`titan-uninstall`):** Remove rocks with `titan-uninstall <rock> [version]`, never plain `luarocks remove` (leaves published files behind; follow with `titan-uninstall <rock>`). Bare `titan-uninstall` removes Titan itself! Ownership tracks physical files only: keep one rock per logical namespace so rocks cannot shadow via `.titan` vs `.so` or flat vs folder layouts.
 5. **Source-only dependency boundary:** Positional `titanc` roots resolve **only** under authored `--tree` roots. Ordinary `import`s fall back to read-only `<root>/lib/titan/0.6` (needs `-o` when selected). Compiled libraries check installed source imports and leave them external (explicit `.titan` imports error across that boundary); consuming apps elect one owner without rebuilding the library.
 6. **DSO binary compatibility:** Replacing `.so`/`.dll` without rebuilding consumers requires unchanged used public signatures (incl. param names), ordered public record fields/union variants, Interface members, and public aliases; check safe/breaking rules below before editing `local` fields/variants or `new`.
@@ -21,6 +21,7 @@ Package, test, publish, and uninstall reusable Titan libraries as LuaRocks rocks
 | Staged under `$(PREFIX)/dist/` | Published to | Contents & constraints |
 | --- | --- | --- |
 | `dist/modules/` | `<tree>/lib/titan/0.6/` | Unix `<prefix>.so`+`.a`, Windows `<prefix>.dll` only, or `.titan` source; keep subpaths (`cui/box.so`). |
+| `dist/browser/` *(opt)* | `<tree>/lib/titan-browser/0.6/` | Browser Wasm `.a` archives or `.browser.titan`/shared `.titan` (needs installed browser SDK; refuses native binaries). |
 | `dist/include/` *(opt)* | `<tree>/include/` | Public `.titan.h`/FFI headers in package subdir (`dist/include/cui/`); `include/titan/` is SDK-reserved. |
 | `dist/lib/` *(opt)* | `<tree>/lib/` | Optional native C `.a`/Windows `.lib` link inputs; not Titan providers (`lib/luarocks`, `lua`, `titan`, `titan-browser` refused). |
 
@@ -116,7 +117,7 @@ titan-uninstall titan-cui   # Windows: skip --static; run build\demo.exe
 
 - **Prefix bundles:** `titanc --tree src -o build a.b.left a.b.right` emits `build/a/b.so`+`.a` (`a/b.dll` Windows; `a/b.a` browser). Modules keep separate state, exports, and init guards (`require "a.b.left"` initializes only `a.b.left` + its imports). Authored `--tree` helpers link in without changing the prefix, but aren't independently discoverable unless named as roots.
 - **Folder modules:** `pkg/name/name.titan` + immediate sibling `*.titan` contributors form **one** logical module (`pkg.name`), one `luaopen_*`, and shared `local` scope. Contributors sort bytewise, cannot be imported directly, and cannot hold `do ... end` initializers (main only).
-- **Native deps & `-X`:** Native library links require external compiled Titan deps to supply a `.so`/`.dll` (`.a`-only external deps fail). Non-Titan `-X` `.o`/`.a` payloads carry into `.so` and `.a` in CLI order (child C archives flattened; metadata-bearing Titan `.o` rejected on `-X`). Browser libraries run structural + Node 26+ executing protocol checks.
+- **Native deps, `-X` & exported system libs:** Native library links require external compiled Titan deps to supply `.so`/`.dll` (`.a`-only external deps fail). Non-Titan `-X` `.o`/`.a` payloads carry into `.so` and `.a` in CLI order (child C archives flattened; metadata-bearing Titan `.o` rejected on `-X`). Pass `--export-lib NAME` / `--export-framework NAME` on library builds so Unix/macOS `--static` consumers automatically inherit system libraries/frameworks in dependency order. Browser libraries run structural + Node 26+ executing protocol checks.
 
 ## Source-only rocks and cross-library obligations
 
@@ -135,12 +136,12 @@ Replace only `build` to ship `.titan` source: stage `src/cui.titan` into `$(PREF
 - **DSO replacement rules:** First initialized provider per Lua state is canonical (no hot-reload; cannot override app-linked copies). Load-time ABI/compatibility checks enforce:
   - **Safe:** unused export add/remove, function/var reorder, generic param rename (`T`->`U`), `local` field/variant edits (except breaking cases below).
   - **Breaking:** used function/method/static/`foreign function` erased types or param names; module var type/`const`; ordered public record fields/`const`; ordered public union variants/payload names; Interface members; referenced public aliases. Adding `local` fields or overriding `new` breaks raw `{...}` literals, fused native storage, or initializer own-callable construction; adding any union variant breaks closed-union `case` non-fallthrough without a terminating `else`.
-- **Upgrades & removal:** One active version per rock. `titan-install` preflights destinations and rejects collisions with foreign files, SDK paths (`include/titan/`), or protected `lib/` subtrees before writing; succeeding reinstall/upgrade retires stale owned files and prunes empty dirs. `titan-uninstall <rock> [version]` preserves files if LuaRocks' dep check fails; removing an inactive older version leaves the active one intact (no switch-back); absent-rock cleanup is a no-op. Close Windows consumers holding mapped DLLs first.
+- **Upgrades & removal:** One active version per rock. `titan-install` preflights destinations and rejects collisions with foreign files, SDK paths (`include/titan/`), or protected `lib/` subtrees before writing; upgrades retire stale owned files and prune empty dirs. `titan-uninstall <rock> [version]` keeps files if LuaRocks' dep check fails; removing an older version leaves the active one intact; absent-rock cleanup is a no-op. Close Windows consumers holding mapped DLLs first.
 
 ## Pre-delivery verification checklist
 
 1. Native tests pass via `titanc --incremental --test --tree "src;tests" --test-dir tests` with non-zero cases.
-2. Format `3.0` rockspec is empty-`_ENV`-safe, stages portable ASCII files under `$(PREFIX)/dist/{modules,include,lib}`, has Windows `cmd.exe` overrides, and hooks `titan-install --path "$(PREFIX)"`.
-3. `luarocks make` installs cleanly; an **outside** `demo/` consumer (no `--tree`/`TITAN_PATH_0_6`) passes dynamic, Unix `--static`, and `lua -e 'require "titan"; ...'`.
-4. Libraries depending on installed source verify consumer single-owner compilation under `-o` (and bare-Lua preload order if relevant).
-5. `titan-uninstall <rock>` removes the rock and all published files under `lib/titan/0.6/`, `include/`, and `lib/`.
+2. Format `3.0` rockspec is empty-`_ENV`-safe, stages portable ASCII files under `$(PREFIX)/dist/{modules,browser,include,lib}`, has Windows `cmd.exe` overrides, and hooks `titan-install --path "$(PREFIX)"`.
+3. `luarocks make` installs cleanly; an **outside** `demo/` consumer passes dynamic, Unix `--static`, and `lua -e 'require "titan"; ...'`.
+4. Libraries depending on installed source verify consumer single-owner compilation under `-o`.
+5. `titan-uninstall <rock>` removes the rock and all published files under `lib/titan/0.6/`, `lib/titan-browser/0.6/`, `include/`, and `lib/`.
