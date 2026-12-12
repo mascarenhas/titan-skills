@@ -83,7 +83,7 @@ Document stack, alloc, error, callback, and borrowed-pointer obligations here an
 | `lua_getglobal`, `lua_getfield`, `lua_setfield` | `get*` push 1, `setfield` pops 1; may run `__index`/`__newindex`, allocate, or raise. |
 | `lua_rawget`/`i`/`p`, `lua_rawset`, `lua_rawequal` | No metamethods; `rawget` replaces key, `rawgeti`/`p` push 1, `rawset` pops 2 (barrier), `rawequal` net 0. |
 | `lua_next` | Pops key; pushes `(k, v)` or nothing on exhaustion; raises on invalid key. Copy results before restore. |
-| `lua_getmetatable`, `lua_setmetatable` | `get` pushes 1 if present (no `__metatable`); `set` pops 1 (`__gc` marks finalizable). |
+| `lua_getmetatable`, `lua_setmetatable` | `get` pushes 1 if present (no `__metatable`); `set` pops 1 (`__gc` marks finalizable; `__tostring` `rawset`s existing mt in place). |
 | `luaL_testudata` | Net 0; `NULL` if slot is not userdata with named registry metatable. |
 | `lua_getupvalue`, `lua_setupvalue` | `get` pushes 1 if present else 0. `set` pops + barrier if present, else returns `NULL` and **pops nothing**. |
 | `lua_type`/`typename`/`isinteger`/`toboolean`/`tointegerx`/`tonumberx`/`tothread`/`touserdata`/`tocfunction`/`topointer`, `ffi.lua_togco` | Net 0; check kind first. Pointers are borrowed, never roots (`topointer` is identity-only). |
