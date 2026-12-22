@@ -257,8 +257,8 @@ def main() -> None:
                 check(r_nat_st.get("trusted") is True, f"native_app not trusted: {r_nat_st}")
                 check(str(r_nat_st.get("compilerRoot", "")).endswith("/local-sdk"),
                       f"native_app compilerRoot not resolved: {r_nat_st}")
-                check(str(r_nat_st.get("probePrefix", "")).endswith("/.titan-ls"),
-                      f"native_app probePrefix unexpected: {r_nat_st}")
+                check(str(r_nat_st.get("titanRoot", "")).endswith("/local-sdk"),
+                      f"native_app titanRoot unexpected: {r_nat_st}")
 
                 r_br_st = roots[str(ws_browser)]
                 check(r_br_st.get("state") == "ready", f"browser_app not ready: {r_br_st}")

@@ -12,7 +12,7 @@ Scaffold, build, organize, or deploy standalone native and WebAssembly browser T
 1. **Compiler-owned incremental builds & isolation:** Run `titanc --incremental --output <dir>` (`-o`). Never write per-module Make `.o` rules, header inventories, or compiler/SDK stamps; `titanc` tracks imports, C headers, flags, `--c-source`, & links. Keep incompatible flags, profiles (`TITAN_BUILD_PROFILE=production` vs `validation`), & targets (`--target browser` writes `<out>/.titan-target`) in **separate** `-o` dirs.
 2. **Output locks & reserved paths:** `titanc` serializes concurrent runs sharing `-o` (or `dirname(--exe)`) via permanent `<dir>/.titan-build.lock` on local POSIX/NTFS (no network shares). Keep authored files out of `<out>/.titan/`, `.native/`, `.titan-links/`, `.coverage/`, `.titan-target`, & `<stem>.{o,ll}`.
 3. **`--tree`, roots & SDK fallback:** Positional roots & `--test-dir` resolve **only** under authored `-t`/`--tree` roots (default `.`, repeatable & `;`-separated, joined in order for builds & `--lint`), never `<root>/lib/titan/0.7`. Ordinary `import`s fall back to `<root>/lib/titan/0.7` (needs `-o`).
-4. **Entry, `--exe`/`--static`, Windows:** Export `function main(args: {string}): integer` in one root (`args[1]`=1st user arg). `--exe PATH` is CWD-relative. Unix `--static` embeds reached `.a` + app source w/ zero `.so` fallback (rejects DSO-only & no-main links; not system `-static`). Windows has **no** `--static`: emits `<exe>.exe` + `<out>/lib/titan/0.7/<logical-root>.dll` on same volume.
+4. **Entry, `--exe`/`--static`, Windows:** Export `function main(args: {string}): integer` in one root (`args[1]`=1st user arg). `--exe PATH` is CWD-relative. Unix `--static` embeds reached `.a` + app source w/ zero `.so` fallback (rejects DSO-only & no-main links; not system `-static`). Windows has **no** `--static`: programs emit a single `<exe>.exe` linking app modules directly (no per-app DLL).
 5. **Browser deploy:** `--target browser` needs `-o`, **`wasi-sdk` 34** (`34.x`, LLVM 23.1), exact **Binaryen `version_133`**, & matching `TITAN_BUILD_PROFILE` against `make browser-sdk` (`TITAN_NODE` Node 26+ JSPI for `titan-browser-run`, never invoked by `titanc`). Serve `.mjs`/`.wasm`/`.wasm.trace.gz` (+ `.worker.mjs`/`.sqlite3.wasm` if linked) from **one** build over HTTP (`text/javascript`, `application/wasm`, `application/octet-stream`, CSP `script-src 'wasm-unsafe-eval'` + `worker-src 'self'`; COOP/COEP/CORP only for `titan.thread`; never `file://`) & `await instance.dispose()`.
 6. **Delivery & `TITANC`:** Keep `TITANC` a single executable name/path (no flags/wrappers)—SDK fallback runs `$TITANC --print-root` w/o shell. Prove delivery in a relocated temp dir under `env -i` with `titanc`/`lua` off `PATH`.
 
@@ -22,7 +22,7 @@ Scaffold, build, organize, or deploy standalone native and WebAssembly browser T
 | --- | --- | --- |
 | Unix dynamic | `titanc --incremental -o build --exe build/app app.main` | Links source (`.a` fallback); loads `.so` via `!;!/../lib/titan/0.7`, then SDK fallback. |
 | Unix `--static` | `titanc --incremental --static -o build-s --exe build-s/app app.main` | Embeds reached Titan `.a` closure + source; rejects DSO-only providers; system libs stay dynamic. |
-| Windows native | `titanc --incremental -o build --exe build/bin/app.exe app.main` | DLL-only (MSYS2 CLANG64); emits `<exe>.exe` + `build/lib/titan/0.7/<root>.dll`. |
+| Windows native | `titanc --incremental -o build --exe build/bin/app.exe app.main` | Single `<exe>.exe` (MSYS2 CLANG64; no per-app DLL; external library DLLs in `lib/titan/0.7/`). |
 | Browser Wasm | `titanc --target browser --incremental -o build-web --exe build-web/app.mjs app` | Self-contained `.mjs`, `.wasm`, `.wasm.trace.gz`, `.wasm.map` (+ `.worker.mjs`/`.sqlite3.wasm` if VFS/SQLite linked; `--exe` ends in `.mjs`). |
 | Compile-only | `titanc -c --incremental -o build ...` | Owned `.o` only; rejects `--exe`, `-l`, `-L`, `--ldflag`, `-X`, `--no-uv-bootstrap`. |
 
@@ -93,8 +93,8 @@ check-delivery:
 
 Build from MSYS2 **CLANG64** (`LC_ALL=C.UTF-8`, `PREFIX == ROCKS_TREE`): `mingw32-make -f Makefile.win lua|luarocks|all|install PREFIX=/c/Titan/sdk`. Direct `luarocks.exe` needs `LUAROCKS_CONFIG="<sdk>/etc/luarocks/config-5.5.lua"`. `bin/titanc.exe` answers `--print-root` directly and launches `titanc-driver.exe`.
 
-- **Payload layout:** Ship `bin/<app>.exe`, `bin/lua55.dll`, native DLLs (`libuv-1.dll`, `libllhttp-9.4.dll`, `libsqlite3-0.dll`, matched `libcrypto*.dll`/`libssl*.dll`, e.g. `-4-x64` MSYS2 OpenSSL 4 or bundled 4.1.0, or `-3-x64` OpenSSL 3), plus `lib/titan/0.7/<logical-root>.dll` & `titan.dll`. Use separate `-o` if two test binaries share a first root.
-- **Traps:** Close processes holding mapped DLLs before rebuild/uninstall. Leftover `<file>.stage.tmp.<suffix>` dirs auto-retire on next certified link (delete manually if uncertified). `--c-source` helpers omit `LUAI_FUNC` dllimports (define `LUA_LIB`/`__declspec(dllexport)` for `luaopen_*`). Raw C threads start 53-bit x87 (call `_fpreset()` for `long double`). Validate in plain Windows shell off SDK `PATH` on local NTFS.
+- **Payload layout:** Ship `bin/<app>.exe`, `bin/lua55.dll`, native DLLs (`libuv-1.dll`, `libllhttp-9.4.dll`, `libsqlite3-0.dll`, matched `libcrypto*.dll`/`libssl*.dll`), & external library DLLs in `lib/titan/0.7/` (`titan.dll` + 3rd-party `.dll`; no per-app DLL, so tests sharing a root share `-o` w/ distinct `--exe`).
+- **Traps:** Close processes holding mapped DLLs/EXEs before rebuild/uninstall. Delete leftover `.titan-stage-*` dirs manually after interrupted links. `--c-source` helpers omit `LUAI_FUNC` dllimports (define `LUA_LIB`/`__declspec(dllexport)` for `luaopen_*`). Raw C threads start 53-bit x87 (call `_fpreset()` for `long double`). Validate in plain Windows shell off SDK `PATH` on local NTFS.
 
 ## Browser (`--target browser`) builds, loader, and deployment
 
@@ -119,5 +119,5 @@ cp "$PREFIX/lib/titan-browser/0.7/titan-protobuf.mjs" site/ # protobuf.portable
 1. Native & `--test` pass via `titanc --incremental -o <dir>` (>0 cases); separate `-o` per target/profile.
 2. `git check-ignore --no-index` ignores build/dist/site/cache/`.env.*`, keeping authored `.c`/`.h`/`.lua`/fixtures tracked.
 3. Relocated `check-delivery` passes in temp copy under `env -i` (`TITAN_*`/`LUA_*`/`LD_LIBRARY_PATH` unset; `titanc`/`lua` off `PATH`).
-4. Windows passes in plain shell w/ `bin/lua55.dll`, native/OpenSSL DLLs, & `lib/titan/0.7/*.dll`, no SDK `PATH`.
+4. Windows passes in plain shell w/ `bin/lua55.dll`, native/OpenSSL DLLs, & `lib/titan/0.7/titan.dll` (+ 3rd-party `.dll`; no per-app DLL), no SDK `PATH`.
 5. Browser bundles `.mjs`/`.wasm`/`.wasm.trace.gz` (+ `.worker.mjs`/`.sqlite3.wasm` if emitted) from 1 profile, passes `titan-browser-run` (`requireTrace: true`; `--cross-origin-isolated`/`--processes`), & checks MIME/CORS/CSP/COOP-COEP + `dispose()`.

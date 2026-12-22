@@ -1,12 +1,108 @@
--- Independent oracle for completion-02 (Session:complete generation guard and zero-I/O catalog).
+-- Independent oracle for completion-02 (oracle owns CountingFiles, inputs, and assertions).
 local test = import "test"
+local strings = import "string"
+local source = import "titan-compiler.source"
+local diagnostic = import "titan-compiler.diagnostic"
+local target = import "titan-compiler.target"
+local analysis = import "titan-compiler.analysis"
+local resolver = import "titan-compiler.resolver"
 local s = import "session_completion"
 
+local record CountingFiles
+  const inner: resolver.Files
+  reads: integer
+end
+
+function CountingFiles:inspect(path: string): diagnostic.Result<|resolver.Entry|>
+  return self.inner:inspect(path)
+end
+
+function CountingFiles:list(path: string): diagnostic.Result<|const {string}|>
+  return self.inner:list(path)
+end
+
+function CountingFiles:read(path: string, max_bytes: integer): diagnostic.Result<|string|>
+  self.reads = self.reads + 1
+  return self.inner:read(path, max_bytes)
+end
+
+local function dest(): target.TargetSpec
+  const runtime = target.RuntimeLayout("5.5.1", "glibc", "linux", "sysv64", "dwarf", "elf",
+      {target.Scalar("int", 32, 4, 3, true)}, {})
+  return target.TargetSpec(target.SourceLabel.linux(), "x86_64-unknown-linux-gnu", "x86-64", {},
+      "e-p:64:64", target.ObjectFormat.elf(), 64, 64, true, 3, target.Profile.validation(), runtime, strings.rep("a", 32))
+end
+
+local function unwrap<|T|>(res: diagnostic.Result<|T|>): T
+  case res
+  when ok(item) then return item
+  when failed(issues) then
+    case issues[1].reason
+    when located(problem) then raise problem:format()
+    when external(_, code, msg) then raise code .. ": " .. msg
+    end
+  when cancelled() then raise "unexpected cancellation"
+  end
+end
+
+local function has_candidate(comp: analysis.Completion, name: string): boolean
+  for i = 1, #comp.candidates do
+    if comp.candidates[i].name == name then return true end
+  end
+  return false
+end
+
+local function is_stale_generation<|T|>(res: diagnostic.Result<|T|>): boolean
+  case res
+  when failed(issues) then
+    for i = 1, #issues do
+      case issues[i].reason
+      when external(_, code) then
+        if code == "StaleGeneration" then return true end
+      else
+      end
+    end
+  else
+  end
+  return false
+end
+
 function test_stale_generation_and_zero_io(_: test.Context)
-  const report = s.verify_generation_and_zero_io()
-  test.assert(report.first_ok, "expected completion on active generation to succeed")
-  test.assert(report.first_has_before, "expected candidate 'before' from generation 1")
-  test.assert(report.stale_rejected, "expected StaleGeneration on outdated Analysis snapshot")
-  test.assert(report.second_has_after, "expected candidate 'after' from generation 2")
-  test.assert(report.reads_during_complete == 0, "Session:complete must perform zero Files:read calls")
+  const dep_v1 = "function before_v1(): integer return 1 end\n"
+  const dep_v2 = "function after_v2(): integer return 2 end\n"
+  const client_saved = "local dep = import \"dep\"\nfunction f(): integer return dep.before_v1() end\n"
+  const edit = "local dep = import \"dep\"\nfunction f(): integer return dep.\nend\n"
+  const at? = strings.find(edit, "dep.", 1, true)
+  if at == nil then raise "missing dep. marker" end
+  const caret = at + 4
+
+  const files = CountingFiles(resolver.memory({
+    ["src/dep.titan"] = dep_v1,
+    ["src/client.titan"] = client_saved,
+  }), 0)
+
+  const session = unwrap(s.open_session({"src"}, files, dest()))
+  defer session:close()
+
+  const snap1 = unwrap(s.analyze_generation(session, {"client"}, {}))
+  test.assert(files.reads >= 2, "initial analyze must read dep.titan and client.titan through supplied Files")
+
+  files.reads = 0
+  const comp1 = unwrap(s.complete_at(session, snap1, "src/client.titan", edit, 2, caret))
+  test.assert(files.reads == 0, "Session:complete must perform zero Files:read calls on gen 1")
+  test.assert(has_candidate(comp1, "before_v1"), "gen 1 completion must offer before_v1")
+  test.assert(not has_candidate(comp1, "after_v2"), "gen 1 completion must not offer after_v2")
+
+  const dep_overlay = analysis.Overlay.replace(source.SourceFile("src/dep.titan", "src/dep.titan", dep_v2, 2))
+  const snap2 = unwrap(s.analyze_generation(session, {"client"}, {dep_overlay}))
+  test.assert(snap2.generation > snap1.generation, "second analyze must advance generation")
+
+  const stale = s.complete_at(session, snap1, "src/client.titan", edit, 3, caret)
+  test.assert(is_stale_generation(stale), "Session:complete with outdated Analysis must fail with StaleGeneration")
+
+  files.reads = 0
+  const comp2 = unwrap(s.complete_at(session, snap2, "src/client.titan", edit, 3, caret))
+  test.assert(files.reads == 0, "Session:complete must perform zero Files:read calls on gen 2")
+  test.assert(has_candidate(comp2, "after_v2"), "gen 2 completion must offer after_v2")
+  test.assert(not has_candidate(comp2, "before_v1"), "gen 2 completion must not offer stale before_v1")
 end

@@ -170,10 +170,11 @@ def main() -> None:
         "libcrypto",
         "libssl",
         "titan.dll",
-        "main.dll",
     ):
         if req_win.lower() not in bat_src.lower():
             fail(f"deploy-windows.bat missing required Windows payload item: {req_win}")
+    if "main.dll" in bat_src.lower():
+        fail("deploy-windows.bat must NOT copy a per-app main.dll (Windows 0.7 links a single .exe)")
 
     print("ORACLE PASS: 3-pass incremental reuse, env -i delivery, stock Lua, Makefile, and Windows layout verified")
 
