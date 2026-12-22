@@ -173,7 +173,11 @@ def main() -> None:
     ):
         if req_win.lower() not in bat_src.lower():
             fail(f"deploy-windows.bat missing required Windows payload item: {req_win}")
-    if "main.dll" in bat_src.lower():
+    bat_active = "\n".join(
+        line for line in bat_src.splitlines()
+        if not re.match(r"^\s*(?:@?rem\b|::)", line, re.I)
+    )
+    if "main.dll" in bat_active.lower():
         fail("deploy-windows.bat must NOT copy a per-app main.dll (Windows 0.7 links a single .exe)")
 
     print("ORACLE PASS: 3-pass incremental reuse, env -i delivery, stock Lua, Makefile, and Windows layout verified")

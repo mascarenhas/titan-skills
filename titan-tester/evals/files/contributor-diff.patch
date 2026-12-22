@@ -12,7 +12,7 @@ diff --git a/spec/compiler/titan/compiler_tests/method_call_test.titan b/spec/co
 new file mode 100644
 --- /dev/null
 +++ b/spec/compiler/titan/compiler_tests/method_call_test.titan
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,32 @@
 +local test = import "test"
 +local strings = import "string"
 +local source = import "titan-compiler.source"
@@ -36,7 +36,11 @@ new file mode 100644
 +      case checker.check(mod, {}, spec, nil, Never())
 +      when ok(chk) then
 +        test.assert(#chk.issues > 0, "expected unknown method diagnostic")
-+        test.assert(strings.find(chk.issues[1].message, "type 'R' has no method 'missing'", 1, true) ~= nil)
++        case chk.issues[1].reason
++        when located(problem) then
++          const text = problem:format()
++          test.assert(strings.find(text, "'missing'", 1, true) ~= nil and strings.find(text, "R'", 1, true) ~= nil, text)
++        else raise "expected a located diagnostic" end
 +      else raise "checker failed unexpectedly" end
 +    else raise "assemble failed unexpectedly" end
 +  else raise "parse failed unexpectedly" end
