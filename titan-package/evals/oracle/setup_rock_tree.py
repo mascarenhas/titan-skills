@@ -58,12 +58,18 @@ def setup_rock_tree(target_str: str = "/verify/rock-tree") -> Path:
     shutil.copytree(sdk_root / "share", target / "share")
     if (sdk_root / "src").is_dir():
         shutil.copytree(sdk_root / "src", target / "src")
-    # 4. Copy lib/lua, lib/*.a, and lib/titan/0.6/* (reflink-fast for big archives)
+    # 4. Copy lib/lua, lib/*.a, lib/titan/0.7/*, and libexec/titan/0.7/* (reflink-fast for big archives)
     shutil.copytree(sdk_root / "lib/lua", target / "lib/lua")
     for afile in (sdk_root / "lib").glob("*.a"):
         copy_fast(afile, target / "lib" / afile.name)
-    for item in (sdk_root / "lib/titan/0.6").iterdir():
-        copy_fast(item, target / "lib/titan/0.6" / item.name)
+    for item in (sdk_root / "lib/titan/0.7").iterdir():
+        dst_item = target / "lib/titan/0.7" / item.name
+        if item.is_dir():
+            shutil.copytree(item, dst_item)
+        else:
+            copy_fast(item, dst_item)
+    if (sdk_root / "libexec").is_dir():
+        shutil.copytree(sdk_root / "libexec", target / "libexec")
 
     # 5. Copy lib/luarocks/rocks-5.5/ (skip titan's bulky archived dist/ copy; rewrite location.lua)
     rocks_src = sdk_root / "lib/luarocks/rocks-5.5"

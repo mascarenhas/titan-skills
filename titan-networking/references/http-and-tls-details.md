@@ -39,12 +39,7 @@ Read alongside `skill://titan-networking` for HTTP redirects/pools/drains, brows
 
 - **Deadlines:** Race an owned child I/O Task against `timer.sleep(ms)` (`async.race_two`), then cancel and `async.join` the loser (`skill://titan-async`). On `ssl.Connection`, call `conn:abort()` **before** joining a blocked accepted write child (`close()` is exclusive; cancelling admitted TLS I/O terminalizes the engine).
 - **Lua-state close:** State teardown frees open `ssl.Connection` engines and `ssl.Server` contexts synchronously while the abandoned Runtime closes TCP sockets without `close_notify`. During unwind, `ssl.Connection:close()` and `abort()` complete synchronously so `defer conn:close()` does not raise.
-- **Static linking (`--static`):** Bundled OpenSSL links automatically in `titan.a`; system-OpenSSL providers require:
-  ```sh
-  TITAN_EXTRA_CPPFLAGS="$(pkg-config --cflags openssl)" \
-  TITAN_EXTRA_LDFLAGS="$(pkg-config --libs openssl)" \
-    titanc --static -o out --exe out/app app.main
-  ```
+- **Static linking (`--static`):** Both bundled OpenSSL and system-OpenSSL providers (`--export-lib`) carry their required OpenSSL link flags in `titan.a` metadata, so `titanc --static -o out --exe out/app app.main` supplies them automatically at final link.
 
 ## 5. Cross-State Handoff (`net`, `ssl`, `http.Exchange`, `http.UpgradedStream`)
 

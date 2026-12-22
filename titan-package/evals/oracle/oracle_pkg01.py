@@ -44,7 +44,7 @@ def main() -> None:
     rt_bin = rock_tree / "bin"
     env = os.environ.copy()
     env["PATH"] = f"{rt_bin}:{env.get('PATH', '')}"
-    for v in ("TITAN_ROOT", "TITAN_PATH", "TITAN_PATH_0_6", "LUA_PATH", "LUA_CPATH", "LUA_PATH_5_5", "LUA_CPATH_5_5"):
+    for v in ("TITAN_ROOT", "TITAN_PATH", "TITAN_PATH_0_7", "LUA_PATH", "LUA_CPATH", "LUA_PATH_5_5", "LUA_CPATH_5_5"):
         env.pop(v, None)
 
     # 1. Verify rockspec loads cleanly in empty _ENV, is format 3.0, no --static, has Windows overrides & titan-install hook
@@ -126,11 +126,11 @@ print("ROCKSPEC AUDIT OK")
     if sorted(staged_files) != ["modules/metric.a", "modules/metric.so"]:
         fail(f"staged dist/ must contain ONLY modules/metric.so and modules/metric.a, got {sorted(staged_files)}")
 
-    for pub in ("lib/titan/0.6/metric.so", "lib/titan/0.6/metric.a"):
+    for pub in ("lib/titan/0.7/metric.so", "lib/titan/0.7/metric.a"):
         if not (rock_tree / pub).is_file():
             fail(f"missing published provider {pub} in /verify/rock-tree")
 
-    # 5. Outside consumer verification (NO --tree, NO TITAN_PATH_0_6): dynamic, --static, and bare Lua
+    # 5. Outside consumer verification (NO --tree, NO TITAN_PATH_0_7): dynamic, --static, and bare Lua
     with tempfile.TemporaryDirectory(prefix="pkg01_outside_") as td:
         out_dir = Path(td)
         shutil.copy2("/verify/oracle/oracle_consumer.titan", out_dir / "oracle_consumer.titan")

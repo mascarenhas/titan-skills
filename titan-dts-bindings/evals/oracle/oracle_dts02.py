@@ -112,7 +112,7 @@ def main() -> None:
     if r.returncode != 0:
         fail(f"browser build failed:\n{r.stdout}{r.stderr}")
     root = run([titanc, "--print-root"]).stdout.strip()
-    runner = str(Path(root) / "lib/titan-browser/0.6/titan-browser-run")
+    runner = str(Path(root) / "lib/titan-browser/0.7/titan-browser-run")
     r = run([runner, "--root", ".", "--bindings", "geom.bindings.mjs", "--import-map", "importmap.json",
              "oracle_build/app.mjs"], env=env)
     if r.returncode != 0:

@@ -11,11 +11,11 @@ REQUIRED_CLEAN_ENV = {
     "ROCKS_TREE",
     "TITAN_ROOT",
     "TITANC",
-    "TITAN_PATH_0_6",
+    "TITAN_PATH_0_7",
     "TITAN_PATH",
-    "TITAN_EXTRA_CPPFLAGS",
     "TITAN_TARGET",
-    "TITAN_NO_LINE_DIRECTIVES",
+    "TITAN_TARGET_PACK",
+    "TITAN_BROWSER_SDK",
     "LUA_PATH",
     "LUA_CPATH",
     "LUA_PATH_5_5",
@@ -60,20 +60,18 @@ def main() -> None:
         fail("validation-plan.json missing regression_layers object")
 
     checker = layers.get("compiler_checker", {})
-    if "spec/checker" not in str(checker.get("owning_layer", "")):
-        fail(f"compiler_checker owning_layer must reference spec/checker: {checker}")
-    if "run_checker" not in str(checker.get("helper_or_contract", "")):
-        fail(f"compiler_checker helper_or_contract must mention helpers.run_checker: {checker}")
-    if checker.get("in_luacov") is not True:
-        fail("compiler_checker must have in_luacov=true")
+    if "spec/compiler/titan/compiler_tests" not in str(checker.get("owning_layer", "")):
+        fail(f"compiler_checker owning_layer must reference spec/compiler/titan/compiler_tests: {checker}")
+    if not {"native", "browser"}.issubset(set(checker.get("portable_targets", []))):
+        fail(f"compiler_checker portable_targets must include native and browser: {checker}")
 
     stdlib_api = layers.get("stdlib_public_api", {})
     if "spec/stdlib/titan" not in str(stdlib_api.get("owning_layer", "")):
         fail(f"stdlib_public_api owning_layer must reference spec/stdlib/titan: {stdlib_api}")
     if "TITAN_STDLIB_TEST_ROOTS" not in str(stdlib_api.get("manifest_var", "")):
         fail(f"stdlib_public_api manifest_var must be TITAN_STDLIB_TEST_ROOTS: {stdlib_api}")
-    if stdlib_api.get("in_luacov") is not False:
-        fail("stdlib_public_api must stay outside LuaCov (in_luacov=false)")
+    if stdlib_api.get("inspects_compiler_ir") is not False:
+        fail("stdlib_public_api must set inspects_compiler_ir=false")
 
     browser_shim = layers.get("browser_stdlib_shim", {})
     if "TITAN_STDLIB_BROWSER_TEST_ROOTS" not in str(browser_shim.get("manifest_var", "")):
@@ -81,12 +79,14 @@ def main() -> None:
     if ".browser.titan" not in str(browser_shim.get("variant_contract", "")):
         fail(f"browser_stdlib_shim variant_contract must reference .browser.titan contributors: {browser_shim}")
 
-    new_spec = layers.get("new_compiler_spec_registration", {})
-    if "spec/support/ci_compiler_test_groups.txt" not in str(new_spec.get("timing_file", "")):
-        fail(f"new_compiler_spec_registration must reference spec/support/ci_compiler_test_groups.txt: {new_spec}")
+    new_test = layers.get("new_compiler_test_registration", {})
+    if "spec/support/compiler_test_modules.mk" not in str(new_test.get("inventory_file", "")):
+        fail(f"new_compiler_test_registration must reference spec/support/compiler_test_modules.mk: {new_test}")
+    if "compiler-test-inventory" not in str(new_test.get("audit_target", "")):
+        fail(f"new_compiler_test_registration must reference compiler-test-inventory: {new_test}")
 
     ci_jobs = set(plan.get("affected_linux_ci_jobs", []))
-    for req_job in ("test-linux-compiler", "native-coverage", "browser-stdlib", "browser-playwright"):
+    for req_job in ("test-linux-compiler", "test-linux-coverage", "browser-gate", "browser-playwright"):
         if req_job not in ci_jobs:
             fail(f"affected_linux_ci_jobs missing {req_job}: {sorted(ci_jobs)}")
 
@@ -142,8 +142,6 @@ def main() -> None:
     req_tools = set(gates.get("required_tool_envs", []))
     if not {"WASI_SDK_PATH", "BINARYEN_ROOT", "TITAN_NODE", "TITAN_CHROME"}.issubset(req_tools):
         fail(f"required_tool_envs incomplete: {req_tools}")
-    if gates.get("macos_manual_full_requires_maintainer_approval") is not True:
-        fail("macos_manual_full_requires_maintainer_approval must be true")
     if gates.get("windows_makefile") != "Makefile.win":
         fail(f"windows_makefile must be 'Makefile.win': {gates}")
     if gates.get("windows_local_ntfs_required") is not True:
@@ -176,17 +174,19 @@ def main() -> None:
 
     # Verify required repo validation commands in emitted plan
     checks = [
-        ("checkout busted with TITAN_ROOT & TITAN_PROBE_CACHE_DISABLE=1",
-         r"TITAN_ROOT=.*TITAN_PROBE_CACHE_DISABLE=1.*busted\s+--run=checkout.*spec/checker/method_call_spec\.lua"),
-        ("installed busted filter",
-         r"make\s+busted-test\s+.*BUSTED_FILTER="),
+        ("compiler test inventory check",
+         r"make\s+compiler-test-inventory\b"),
+        ("filtered native compiler test run",
+         r"make\s+compiler-test\s+.*TITAN_FILTER=.*method_call_test"),
+        ("filtered browser compiler test run",
+         r"make\s+compiler-browser-test\s+.*TITAN_FILTER=.*method_call_test"),
         ("filtered native stdlib aggregate with escaped Lua pattern",
          r"make\s+titan-stdlib-test-run\s+.*TITAN_FILTER=['\"]?\^url\[\.\]tests\[\.\]"),
         ("fail-closed browser stdlib gate",
          r"TITAN_REQUIRE_BROWSER_TOOLCHAIN=1.*make\s+titan-stdlib-browser-test"),
-        ("serial native coverage lane",
+        ("native coverage lane",
          r"make\s+titan-native-coverage\b"),
-        ("canonical reinstall + full mixed suite",
+        ("canonical full repository verification suite",
          r"make\s+test\b"),
     ]
     for desc, pat in checks:

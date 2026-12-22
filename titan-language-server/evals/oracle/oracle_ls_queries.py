@@ -161,7 +161,8 @@ def main() -> None:
             i += 1
 
     must_unset = {
-        "TITAN_PREFIX", "TITAN_PATH_0_6", "TITAN_PATH", "TITAN_SOURCE_PATH",
+        "TITAN_PATH_0_7", "TITAN_PATH", "TITAN_SOURCE_PATH",
+        "TITAN_TARGET", "TITAN_TARGET_PACK", "TITAN_BROWSER_SDK",
         "LUA_PATH", "LUA_CPATH", "LUA_PATH_5_5", "LUA_CPATH_5_5",
     }
     missing_unsets = must_unset - unset_vars
@@ -224,10 +225,10 @@ def main() -> None:
         spy_bin = make_spy_server(tmp, real_ls_bin, spy_log)
 
         # Pollute ambient env to prove launcher /usr/bin/env -u strips hostile overrides!
-        saved_env = {k: os.environ.get(k) for k in ("TITAN_PREFIX", "LUA_PATH", "TITAN_PATH_0_6")}
-        os.environ["TITAN_PREFIX"] = "/nonexistent/polluted/prefix"
+        saved_env = {k: os.environ.get(k) for k in ("TITAN_TARGET_PACK", "LUA_PATH", "TITAN_PATH_0_7")}
+        os.environ["TITAN_TARGET_PACK"] = "/nonexistent/polluted/target.tpk"
         os.environ["LUA_PATH"] = "/nonexistent/?.lua"
-        os.environ["TITAN_PATH_0_6"] = "/nonexistent/lib"
+        os.environ["TITAN_PATH_0_7"] = "/nonexistent/lib"
 
         try:
             counts_path = ws_native / "src" / "counts.titan"

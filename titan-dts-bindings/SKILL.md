@@ -182,7 +182,7 @@ cd app && titan-dts-gen -o . web.d.ts     # exit 1 + file:line:col diagnostics o
 titan-dts-gen -o . --check web.d.ts && cd ..   # CI drift gate, writes nothing
 titanc --lint --lint-enable=all --lint-deny=warnings --lint-deny=hints -T browser --tree app main
 titanc -q --target browser --tree app -o out --exe app.mjs main
-"$(titanc --print-root)/lib/titan-browser/0.6/titan-browser-run" --root . \
+"$(titanc --print-root)/lib/titan-browser/0.7/titan-browser-run" --root . \
   --bindings app/web.bindings.mjs --bindings custom.mjs [--import-map map.json] [--engine chromium] app.mjs
 ```
 

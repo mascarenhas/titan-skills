@@ -1,0 +1,92 @@
+-- Independent oracle for completion-01 (caret preparation, offset mapping, live Probe observation).
+local test = import "test"
+local strings = import "string"
+local diagnostic = import "titan-compiler.diagnostic"
+local analysis = import "titan-compiler.analysis"
+local cq = import "complete_query"
+
+local function unwrap<|T|>(res: diagnostic.Result<|T|>): T
+  case res
+  when ok(item) then return item
+  when failed(issues) then
+    case issues[1].reason
+    when located(problem) then raise problem:format()
+    when external(_, _, msg) then raise msg
+    end
+  when cancelled() then raise "unexpected cancellation"
+  end
+end
+
+local function has_candidate(comp: analysis.Completion, name: string): boolean
+  for i = 1, #comp.candidates do
+    if comp.candidates[i].name == name then return true end
+  end
+  return false
+end
+
+local function split_caret(marked: string): (string, integer)
+  const at? = strings.find(marked, "@", 1, true)
+  if at == nil then raise "missing @ caret marker" end
+  return strings.sub(marked, 1, at - 1) .. strings.sub(marked, at + 1), at
+end
+
+function test_prepare_and_original_byte(_: test.Context)
+  const text, caret = split_caret("local alpha = 1\nlocal beta = al@\n")
+  const prepared = unwrap(cq.prepare_caret("src/main.titan", text, caret))
+  test.assert(prepared.hole ~= nil, "expected synthetic hole span")
+  const orig = cq.map_original_byte(prepared, prepared.resume)
+  test.assert(orig == prepared.replacement.limit, "expected resume offset to map back to replacement.limit")
+end
+
+function test_member_visibility_and_dot_completion(_: test.Context)
+  const lib_src = [[
+local secret = 7
+record Public
+  visible: integer
+end
+function exported_fn(): integer return secret end
+]]
+  const client_saved = [[
+local lib = import "lib_mod"
+function use(p: lib.Public): integer
+  return p.visible
+end
+]]
+  const edit_text, caret = split_caret([[
+local lib = import "lib_mod"
+function use(p: lib.Public): integer
+  return p.@
+end
+]])
+  const comp = unwrap(cq.query_memory(
+    { ["src/lib_mod.titan"] = lib_src, ["src/client.titan"] = client_saved },
+    "client", "src/client.titan", edit_text, caret
+  ))
+  test.assert(has_candidate(comp, "visible"), "expected Public.visible candidate")
+  test.assert(not has_candidate(comp, "secret"), "ordinary import must hide local secret")
+end
+
+function test_source_import_visibility(_: test.Context)
+  const lib_src = [[
+local secret = 7
+function exported_fn(): integer return secret end
+]]
+  const client_saved = [[
+local lib = import "lib_mod.titan"
+function use(): integer
+  return lib.exported_fn()
+end
+]]
+  const edit_text, caret = split_caret([[
+local lib = import "lib_mod.titan"
+function use(): integer
+  return lib.@
+end
+]])
+  const comp = unwrap(cq.query_memory(
+    { ["src/lib_mod.titan"] = lib_src, ["src/client.titan"] = client_saved },
+    "client", "src/client.titan", edit_text, caret
+  ))
+  test.assert(has_candidate(comp, "secret"), ".titan source import must expose local secret")
+  test.assert(has_candidate(comp, "exported_fn"), "expected exported_fn")
+end

@@ -246,7 +246,7 @@ end
 
 local function extract_clause1(desc)
   -- Sentence 1 ends at the first period followed by whitespace (avoiding
-  -- dotted tokens like `.titan`, `titan.sqlite3`, `v0.6.2`).
+  -- dotted tokens like `.titan`, `titan.sqlite3`, `v0.7.0`).
   local s = desc:match("^(.-%.)%s+")
   if s then return s end
   return desc
@@ -628,12 +628,12 @@ end
 local function make_clean_env(prefix, browser_profile)
   local parts = {
     "env",
-    "-u", "TITAN_PATH_0_6",
+    "-u", "TITAN_PATH_0_7",
     "-u", "TITAN_PATH",
     "-u", "TITAN_SOURCE_PATH",
     "-u", "TITAN_TARGET",
-    "-u", "TITAN_EXTRA_CPPFLAGS",
-    "-u", "TITAN_NO_LINE_DIRECTIVES",
+    "-u", "TITAN_TARGET_PACK",
+    "-u", "TITAN_BROWSER_SDK",
     "-u", "LUA_PATH",
     "-u", "LUA_CPATH",
     "-u", "LUA_PATH_5_5",
@@ -654,7 +654,7 @@ end
 local function detect_browser_profile(prefix)
   local env_prof = os.getenv("TITAN_BUILD_PROFILE")
   if env_prof and env_prof ~= "" then return env_prof end
-  local data = read_file(join_path(prefix, "lib/titan-browser/0.6/build-profile"))
+  local data = read_file(join_path(prefix, "lib/titan-browser/0.7/build-profile"))
   if data then
     local p = data:match("^%s*(%S+)")
     if p then return p end
@@ -664,7 +664,7 @@ end
 
 local function compile_and_run_blocks(rel_file, parsed, prefix, keep_tmp, add_err)
   local titanc = join_path(prefix, "bin/titanc")
-  local browser_run = join_path(prefix, "lib/titan-browser/0.6/titan-browser-run")
+  local browser_run = join_path(prefix, "lib/titan-browser/0.7/titan-browser-run")
   local native_env = make_clean_env(prefix, nil)
   local browser_env = make_clean_env(prefix, detect_browser_profile(prefix))
   local checked_blocks = 0

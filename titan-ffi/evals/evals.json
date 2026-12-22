@@ -98,7 +98,7 @@
           "titanc -q --tree . -o build_native --exe oracle_layout oracle_layout",
           "./oracle_layout",
           "TITAN_BUILD_PROFILE=validation titanc -q --target browser --tree . -o build_browser --exe build_browser/timeline_app.mjs timeline_app",
-          "\"$(titanc --print-root)/lib/titan-browser/0.6/titan-browser-run\" --js-test --root . oracle_canvas_host.mjs"
+          "\"$(titanc --print-root)/lib/titan-browser/0.7/titan-browser-run\" --js-test --root . oracle_canvas_host.mjs"
         ]
       },
       "assertions": [
@@ -162,7 +162,7 @@
           "titanc -q --tree . -o build_oracle --exe oracle_lua_interop oracle_lua_interop",
           "./oracle_lua_interop",
           "titanc -q --tree . -o build_lib plugin_host",
-          "TITAN_PATH_0_6='build_lib;;' lua oracle_lua_host.lua"
+          "TITAN_PATH_0_7='build_lib;;' lua oracle_lua_host.lua"
         ]
       },
       "assertions": [
@@ -290,8 +290,8 @@
           "cp /verify/oracle/oracle_wasm_check.mjs /verify/oracle/check_wasm_imports.py .",
           "python3 check_wasm_imports.py",
           "TITAN_BUILD_PROFILE=validation titanc -q --target browser --tree . -I . --c-source crc_wasm.c -o build_browser --exe build_browser/crc_app.mjs crc_app",
-          "\"$(titanc --print-root)/lib/titan-browser/0.6/titan-browser-run\" --root . --imports wasm_imports.mjs build_browser/crc_app.mjs",
-          "\"$(titanc --print-root)/lib/titan-browser/0.6/titan-browser-run\" --js-test --root . oracle_wasm_check.mjs"
+          "\"$(titanc --print-root)/lib/titan-browser/0.7/titan-browser-run\" --root . --imports wasm_imports.mjs build_browser/crc_app.mjs",
+          "\"$(titanc --print-root)/lib/titan-browser/0.7/titan-browser-run\" --js-test --root . oracle_wasm_check.mjs"
         ]
       },
       "assertions": [

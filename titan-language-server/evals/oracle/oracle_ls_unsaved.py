@@ -143,10 +143,10 @@ def main() -> None:
         spy_log = tmp / "spy_methods.log"
         spy_bin = make_spy_server(tmp, real_ls_bin, spy_log)
 
-        saved_env = {k: os.environ.get(k) for k in ("TITAN_PREFIX", "LUA_PATH", "TITAN_PATH_0_6")}
-        os.environ["TITAN_PREFIX"] = "/nonexistent/polluted/prefix"
+        saved_env = {k: os.environ.get(k) for k in ("TITAN_TARGET_PACK", "LUA_PATH", "TITAN_PATH_0_7")}
+        os.environ["TITAN_TARGET_PACK"] = "/nonexistent/polluted/target.tpk"
         os.environ["LUA_PATH"] = "/nonexistent/?.lua"
-        os.environ["TITAN_PATH_0_6"] = "/nonexistent/lib"
+        os.environ["TITAN_PATH_0_7"] = "/nonexistent/lib"
 
         try:
             report = mod.run_audit(str(spy_bin), sdk_root, str(ws_main), str(ws_ffi))

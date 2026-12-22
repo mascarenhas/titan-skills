@@ -24,7 +24,7 @@ Load `titan-programmer` before writing, editing, compiling, or reviewing `.titan
 | 14 | `titan-language-server` | — | Configuring and querying `titan-language-server` via `omp lsp`/stdio, multi-root workspaces, `compiler_root`/`titan-config.local.lua`, `trustedRoots`, `target="browser"`, LDoc hover. |
 | 15 | `titan-websocket` | — | `titan.websocket` native & browser WS/WSS clients, HTTP/TLS server upgrades, framing, Ping/Close, reader duty, cleanup. |
 | 16 | `titan-reflect` | — | `titan.reflect` runtime inspection, nominal type descriptors, generic views, dynamic field access & construction. |
-| 17 | `titan-completion` | — | Compiler caret-transform completion (`completion.lua`), checker observation points, `analysis_only`, closed-world catalogs, LS completion internals. |
+| 17 | `titan-completion` | — | Self-hosted ABI 3 completion (`analysis/completion.titan`, `checker/observations.titan`), `Session:complete`, zero-I/O `resolver.Catalog`, detached `Candidate`s. |
 | 18 | `titan-dts-bindings` | — | Curating upstream TypeScript `.d.ts` typings (`lib.dom`, `@types/three`, WebGL) into `titan-dts-gen` input, `@titan-*` JSDoc annotations, `TitanInt`, generated `.browser.titan`/`.bindings.mjs` wrappers, `composeBindings`, `titan-browser-run --bindings`/`--import-map`. |
 
 ## Mounting into `titan`
@@ -48,7 +48,7 @@ Run the mechanical gate with Titan's Lua 5.5 interpreter and an installed Titan 
 "$PREFIX/bin/lua" scripts/check_skills.lua --prefix "$PREFIX" --evals titan-sqlite3 titan-language-server titan-completion
 ```
 
-Browser `--target browser` code blocks require the browser SDK (`<PREFIX>/lib/titan-browser/0.6/`) plus `WASI_SDK_PATH`, `BINARYEN_ROOT` (or `WASM_OPT`), and `TITAN_NODE` (Node 26+ with JSPI) in the environment when compiling and executing via `titan-browser-run`.
+Browser `--target browser` code blocks require the browser SDK (`<PREFIX>/lib/titan-browser/0.7/`) plus `WASI_SDK_PATH`, `BINARYEN_ROOT` (or `WASM_OPT`), and `TITAN_NODE` (Node 26+ with JSPI) in the environment when compiling and executing via `titan-browser-run`.
 
 ## Prompt-Blind Evaluations
 

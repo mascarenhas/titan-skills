@@ -96,7 +96,7 @@ def main() -> None:
     if rb.returncode != 0:
         fail(f"browser --test build failed:\n{rb.stdout}")
 
-    browser_run = Path(sdk_root) / "lib/titan-browser/0.6/titan-browser-run"
+    browser_run = Path(sdk_root) / "lib/titan-browser/0.7/titan-browser-run"
     rr = run([str(browser_run), "build_browser/queue_test.mjs"], env=browser_env)
     if rr.returncode != 0:
         fail(f"titan-browser-run failed (rc={rr.returncode}):\n{rr.stdout}")

@@ -1,0 +1,12 @@
+-- Independent oracle for completion-02 (Session:complete generation guard and zero-I/O catalog).
+local test = import "test"
+local s = import "session_completion"
+
+function test_stale_generation_and_zero_io(_: test.Context)
+  const report = s.verify_generation_and_zero_io()
+  test.assert(report.first_ok, "expected completion on active generation to succeed")
+  test.assert(report.first_has_before, "expected candidate 'before' from generation 1")
+  test.assert(report.stale_rejected, "expected StaleGeneration on outdated Analysis snapshot")
+  test.assert(report.second_has_after, "expected candidate 'after' from generation 2")
+  test.assert(report.reads_during_complete == 0, "Session:complete must perform zero Files:read calls")
+end

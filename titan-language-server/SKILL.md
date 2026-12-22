@@ -1,20 +1,20 @@
 ---
 name: titan-language-server
-description: Use to configure, run, or query Titan LSP (diagnostics, completion, hover, definition, refs, rename). Covers titan-language-server via omp lsp/stdio, textDocument/completion, multi-root workspaces, compiler_root/titan-config.local.lua, trustedRoots, target="browser", workspaceStatus; never load titan-completion when querying LSP (only for editing compiler completion.lua).
+description: Use to configure, run, or query Titan LSP (diagnostics, completion, hover, definition, refs, rename). Covers titan-language-server via omp lsp/stdio, textDocument/completion, multi-root workspaces, compiler_root/titan-config.local.lua, trustedRoots, target="browser", workspaceStatus; never load titan-completion when querying LSP (only for editing compiler completion).
 ---
 
 # Titan Language Server (`omp lsp` & Workspaces)
 
-Configure, run, and query `titan-language-server` (`Content-Length`-framed JSON-RPC over stdio; logs on stderr; **`shutdown` takes no `params` field**—`-32602` if `params` is sent) via omp's `lsp` tool or stdio. **All LSP queries including `textDocument/completion` stay in this skill** (do NOT load `skill://titan-completion` unless editing compiler Lua `completion.lua`; inside `vscode-titan`, see `docs/{server-data-flow,sqlite-backend-storage,completion,native-build}.md`). Pair with `skill://titan-programmer` for `.titan` edits and `skill://titan-tester` for native tests.
+Configure, run, and query `titan-language-server` (`Content-Length`-framed JSON-RPC over stdio; logs on stderr; **`shutdown` takes no `params` field**—`-32602` if `params` is sent) via omp's `lsp` tool or stdio. **All LSP queries including `textDocument/completion` stay in this skill** (do NOT load `skill://titan-completion` unless editing compiler `analysis/completion.titan`; inside `vscode-titan`, see `docs/{server-data-flow,sqlite-backend-storage,completion,native-build}.md`). Pair with `skill://titan-programmer` for `.titan` edits and `skill://titan-tester` for native tests.
 
 ## Non-negotiable invariants
 
 1. **Saved-file baseline & unsupported methods:** `diagnostics`, `definition`, `references`, `rename`, and `textDocument/foldingRange` read **saved disk files** under `include` (`titan-config.lua`, default `{"./src"}`) via `source_module_roots` (default `{"./src"}`)—save before querying. `symbols`, `type_definition`, `implementation`, and `code_actions` are **unimplemented** (`MethodNotFound` `-32601`; never read as empty).
-2. **Exploratory aid & read-only `apply=false`:** LSP never replaces `titanc`, `titan.test`, or Busted. `rename`/`rename_file` default to `apply=true` in omp—**always pass `apply=false`** unless authorized to edit. Timeouts, early empty reads, or `isIncomplete: true` are inconclusive, never `OK`.
-3. **Failed modules & out-of-scope targets:** Modules failing checking (or missing `extra_ffi_include_dirs`/`extra_ffi_cppflags`) emit `diagnostics` but **no** `hover`/`definition`/`references` for that generation (valid siblings still answer). C FFI (`foreign import`/`ffi.*`/`foreign` types) has hover + in-module refs only (no def/rename); `source_module_roots` outside `include` and binary/stdlib providers give hover/completion without source defs.
+2. **Exploratory aid & read-only `apply=false`:** LSP never replaces `titanc`, `titan.test`, or repository compiler/stdlib test suites. `rename`/`rename_file` default to `apply=true` in omp—**always pass `apply=false`** unless authorized to edit. Timeouts, early empty reads, or `isIncomplete: true` are inconclusive, never `OK`.
+3. **Failed modules & out-of-scope targets:** Modules failing checking (or missing `extra_ffi_include_dirs`/defines) emit `diagnostics` but **no** `hover`/`definition`/`references` for that generation (valid siblings still answer). C FFI (`foreign import`/`ffi.*`/`foreign` types) has hover + in-module refs only (no def/rename); `source_module_roots` outside `include` and binary/stdlib providers give hover/completion without source defs.
 4. **Per-slice SDK (`compiler_root`), trust & no fallback:** Never edit tracked `titan-config.lua` for local pins; put **only** `compiler_root = "/path/to/prefix"` in untracked `titan-config.local.lua` (any other key, empty/non-string, or syntax error fails the root). Root must match `initOptions.trustedRoots` or `TITAN_LS_TRUSTED_ROOTS`, else fails (`-32803`) with **zero fallback** to the default SDK.
-5. **Browser projects (`target = "browser"`):** Type-check against `<PREFIX>/lib/titan-browser/0.6/{titan.a,analysis-target,absent-modules}` (`driver.browser_analysis_target`) with no `wasi-sdk`/Binaryen unless a source uses `foreign import` C probes (native embedded inventories never participate).
-6. **Worktree `.titan-ls/` & `lsp.json` hygiene:** Workers write `<root>/.titan-ls/{index.sqlite3,var/cache/titan-probes/2}`. Never touch another agent's `.titan-ls/` or edit user/project `lsp.json` without authorization; remove your own `.titan-ls/` and `titan-config.local.lua` before committing if unignored.
+5. **Browser projects (`target = "browser"`):** Type-check against `<PREFIX>/lib/titan-browser/0.7/{titan.a,target.tpk}` via `driver.open` with the browser `TargetSpec` (no `wasi-sdk`/Binaryen unless a source uses `foreign import` through `libexec/titan/0.7/query`; native providers never participate).
+6. **Worktree `.titan-ls/` & `lsp.json` hygiene:** Workers write `<root>/.titan-ls/index.sqlite3`. Never touch another agent's `.titan-ls/` or edit user/project `lsp.json` without authorization; remove your own `.titan-ls/` and `titan-config.local.lua` before committing if unignored.
 
 ## LSP capability matrix
 
@@ -30,8 +30,8 @@ Configure, run, and query `titan-language-server` (`Content-Length`-framed JSON-
 ## Multi-root router, server binary, and `lsp.json`
 
 - **Routing & worker pool:** Initial roots come from `initialize.workspaceFolders` (`realpath`). Documents route to the **most specific** claimed root or nearest ancestor `titan-config.lua` (`discovered`); unowned files fail `RequestFailed` (`-32803`). When omp's mux drops a sibling folder, the root becomes `origin: "released"` with its warm worker retained (`file=` re-adds as `"folder"`). Caps: `maxWorkers` (default `4`, `TITAN_LS_MAX_WORKERS`), idle LRU eviction (`idleTimeoutSeconds`, default `600`), open buffers replayed on respawn, 3 crashes in 60 s -> `failed` until settings change/`reload`.
-- **One binary serves every SDK:** Build from `vscode-titan` against a read-only SDK: `make -C /path/to/vscode-titan -j2 server TITAN_PREFIX=/path/to/sdk` -> `bin/titan-language-server` (never rebuild a maintainer SDK). Default roots use `TITAN_ROOT` + `TITAN_LS_LUA_*`; roots with `compiler_root` load that prefix's compiler Lua, native modules, headers, and static stdlib archive per worker. Rebuild only if a slice compiler needs a newer linked `titan` C support symbol.
-- **`lsp.json`:** Merged from `~/.omp/agent/lsp.json`, `<cwd>/.omp/lsp.json`, and `<cwd>/lsp.json`. Omp's `ServerConfig` has **no `env` field**—invoke via `/usr/bin/env` unsetting `TITAN_PREFIX` (only relocates probe cache to `<TITAN_PREFIX>/roots/<digest>`), `TITAN_PATH*`, `TITAN_SOURCE_PATH`, and `LUA_*`. Set `TITAN_ROOT` + verbatim `TITAN_LS_LUA_PATH`/`TITAN_LS_LUA_CPATH` (no `;;`). Avoid user-scope `rootMarkers: ["."]`; project overrides replace `initOptions` whole; leave `pullDiagnostics` unset in omp. Run `lsp(action="reload", file="*")` after edits.
+- **One binary serves every SDK:** Build from `vscode-titan` against a read-only ABI 3 SDK (`TITAN_ROOT=/path/to/sdk`) -> `bin/titan-language-server` (never rebuild a maintainer SDK). Default roots use `TITAN_ROOT`; roots with `compiler_root` load that prefix's ABI 3 `lib/titan/0.7/titan-compiler.{so,dll}`, `target.tpk`, `libexec/titan/0.7/query`, and `lib/titan/0.7/titan.{so,a}` (or `titan.dll`) per worker. Rebuild only if a slice compiler needs a newer linked `titan` C support symbol.
+- **`lsp.json`:** Merged from `~/.omp/agent/lsp.json`, `<cwd>/.omp/lsp.json`, and `<cwd>/lsp.json`. Omp's `ServerConfig` has no `env`—wrap with `/usr/bin/env` unsetting `TITAN_PATH_0_7`, `TITAN_PATH`, `TITAN_SOURCE_PATH`, `TITAN_TARGET`, `TITAN_TARGET_PACK`, `TITAN_BROWSER_SDK`, & `LUA_*`, setting `TITAN_ROOT` (plus verbatim `TITAN_LS_LUA_*`, no `;;`). Avoid `rootMarkers: ["."]`; project overrides replace `initOptions` whole; leave `pullDiagnostics` unset. Run `lsp(action="reload", file="*")` after edits.
 
 ```json
 {
@@ -39,7 +39,8 @@ Configure, run, and query `titan-language-server` (`Content-Length`-framed JSON-
     "titan": {
       "command": "/usr/bin/env",
       "args": [
-        "-u", "TITAN_PREFIX", "-u", "TITAN_PATH_0_6", "-u", "TITAN_PATH", "-u", "TITAN_SOURCE_PATH",
+        "-u", "TITAN_PATH_0_7", "-u", "TITAN_PATH", "-u", "TITAN_SOURCE_PATH",
+        "-u", "TITAN_TARGET", "-u", "TITAN_TARGET_PACK", "-u", "TITAN_BROWSER_SDK",
         "-u", "LUA_PATH", "-u", "LUA_CPATH", "-u", "LUA_PATH_5_5", "-u", "LUA_CPATH_5_5",
         "TITAN_ROOT=/path/to/sdk",
         "TITAN_LS_LUA_PATH=/path/to/sdk/share/lua/5.5/?.lua;/path/to/sdk/share/lua/5.5/?/init.lua",
@@ -70,8 +71,8 @@ lsp(action="request", file="/tmp/slice/source/titan/string.titan", query="textDo
     payload='{"textDocument":{"uri":"file:///tmp/slice/source/titan/string.titan"},"position":{"line":41,"character":14}}')
 ```
 
-- **LDoc comments (`doc/language/modules.md`, `doc/implementation/documentation-comments.md`):** `---` + `--` continuations (or `--[[-- ... ]]`). Blank lines terminate a block; empty `--` separates paragraphs. `@module` before first token documents the module (main file in folder modules); owner `@field` provides field doc fallback; stdlib uses `@usage <file.md>[#<anchor>]`. Serialized via `types.Documented` / `Type.Module._type_documentation` (invalidating `.titan` source-import facts on edit) and stripped by `types.serialize_semantic` (no runtime ABI/reflection effect).
-- **Compiler LS API (`doc/implementation/driver.md#language-server-compiler-api`):** `driver.LANGUAGE_SERVER_API_VERSION = 1` prerelease (clients reject mismatches). Core APIs: `driver.compiler_root()`/`titanc --print-root`, `driver.new_resolver_context{ analysis_only = true, target = ..., browser_analysis_target = ..., io = ..., cache_adapter = ... }`, `compact`/`encode`/`decode_project_entry`, `project_entries_registry`, `restat_c_header_dependencies`, `classify_source_filename`/`target_selection_labels`, `resolve_external_modules`.
+- **LDoc comments (`doc/language/modules.md`, `doc/implementation/documentation-comments.md`):** `---` + `--` continuations (or `--[[-- ... ]]`). Blank lines terminate a block; empty `--` separates paragraphs. `@module` before first token documents the module (main file in folder modules); owner `@field` provides field doc fallback; stdlib uses `@usage <file.md>[#<anchor>]`. Attached as detached `types.Document` on `CheckedModule`/`analysis.Analysis` (never embedded in runtime `TTMD` ABI/reflection tables).
+- **Compiler LS API (`doc/implementation/driver.md#language-server-compiler-api`):** ABI 3 `src/titan-compiler/driver.titan`: `driver.open(driver.Config(...), files, target)` returns a non-overlapping `driver.Session` (`:parse`, `:analyze` w/ `Overlay.replace`/`remove` -> `analysis.Analysis`, `:complete` zero-I/O on current generation, `:build`, `:close`) over `resolver.filesystem()`/`memory(...)` & `target.TargetSpec` (`target.tpk`), plus `titanc --print-root` & `target.SourceLabel`.
 
 ```titan
 --- Counter helpers for hover docs.

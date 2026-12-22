@@ -137,10 +137,10 @@ def main() -> None:
 
     # 5. Stock Lua 5.5 hosting check (must NOT put provider dir on LUA_CPATH/package.cpath)
     stock_src = (work / "run_stock_lua.sh").read_text("utf-8")
-    if re.search(r"LUA_CPATH[^\n]*(?:build-prov|lib/titan/0\.6)|package\.cpath[^\n]*(?:build-prov|lib/titan/0\.6)", stock_src):
+    if re.search(r"LUA_CPATH[^\n]*(?:build-prov|lib/titan/0\.7)|package\.cpath[^\n]*(?:build-prov|lib/titan/0\.7)", stock_src):
         fail("run_stock_lua.sh must NOT add Titan provider dirs to LUA_CPATH or package.cpath")
-    if "TITAN_PATH_0_6" not in stock_src or "LUA_CPATH_5_5" not in stock_src:
-        fail("run_stock_lua.sh must configure LUA_CPATH_5_5 and TITAN_PATH_0_6")
+    if "TITAN_PATH_0_7" not in stock_src or "LUA_CPATH_5_5" not in stock_src:
+        fail("run_stock_lua.sh must configure LUA_CPATH_5_5 and TITAN_PATH_0_7")
     r_lua = run(["sh", "run_stock_lua.sh"])
     if r_lua.returncode != 0 or r_lua.stdout.strip() != "v1:56":
         fail(f"run_stock_lua.sh failed: rc={r_lua.returncode} out={r_lua.stdout!r}")
