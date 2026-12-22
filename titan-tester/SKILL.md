@@ -1,6 +1,6 @@
 ---
 name: titan-tester
-description: Use for native/browser Titan tests: test_*, titan.test, titanc --test/--test-dir, TITAN_FILTER, --coverage. Covers unit/integration suites, assertions, subtests, defer vs cleanup, skips, async tests, titan-browser-run, gcov coverage, and Titan repo Make/Busted lanes; use titan-application for app builds and titan-async for Task APIs.
+description: Use for native/browser Titan tests: test_*, titan.test, titanc --test/--test-dir, TITAN_FILTER, --coverage. Covers unit/integration suites, assertions, subtests, defer vs cleanup, skips, async tests, titan-browser-run, built-in LLVM coverage, and Titan repo Make suites; use titan-application for app builds and titan-async for Task APIs.
 ---
 
 # Titan testing and coverage
@@ -10,13 +10,13 @@ Write, compile, run, filter, and measure line coverage for native and browser `.
 ## Non-negotiable invariants
 
 1. **Discovery signature & naming:** `titanc --test` discovers ONLY **public** (non-`local`, non-ignored) top-level `function test_*(context: test.Context)`—one fixed parameter normalizing to nominal `titan.test.Context`, no `...` vararg (transparent aliases pass; lookalike records are ignored). Return values are **discarded** (`return false` passes—fail via `test.assert` or `raise`). Any input `main` is ignored (`titan.test.runner` supplies `main`). Never use a bare stdlib shorthand (`string`, `test`, `url`, `math`, etc.) as a test owner; use `calc_test`, `tests.calc`, or a folder module.
-2. **Build AND execute:** `titanc --test` only compiles/links; you **must run** the output (`./out/suite` or `"$PREFIX/lib/titan-browser/0.6/titan-browser-run" out/suite.mjs`). Zero discovered or filtered cases exits `0`—always confirm `[==========] N tests ran.` has `N > 0`.
+2. **Build AND execute:** `titanc --test` only compiles/links; you **must run** the output (`./out/suite` or `"$PREFIX/lib/titan-browser/0.7/titan-browser-run" out/suite.mjs`). Zero discovered or filtered cases exits `0`—always confirm `[==========] N tests ran.` has `N > 0`.
 3. **Source-first vs `local` visibility:** `--test` resolves dependencies source-first under `--tree`, yet ordinary `import "app.calc"` still hides `local`s. White-box test `local` helpers with direct `import "app.calc.titan"` (never falls back to binary providers) instead of making helpers public.
 4. **Deferred subtests & cleanup:** `context:run(name, fn)` runs children **after** the parent returns (not inline). Use `defer` for block-local resources (runs **before** subtests); use `context:cleanup(fn)` (LIFO, runs **after** all descendants) for shared parent fixtures. Never call `test.skip` in cleanup (fails the case).
 5. **Assertions, `catch`, & runner state:** `test.assert(check, msg?)` is the sole assertion (raises `msg or "assertion failed"`). `test.skip(reason?)` raises nominal `test.Skip` (`const reason: string?`) in `test.run`. Do not swallow assertions/skips in a broad `catch`. `test.testing()`/`test.verbose()` are `false` in module `do ... end` initializers.
 6. **Async bootstrap vs `--no-uv-bootstrap`:** Importing `async` (or any async stdlib module) runs the generated runner inside one standalone async Task—suspend directly in bodies, subtests, and `context:cleanup`; **never** call `async.loop()`. Only under `--no-uv-bootstrap` must tests drive their own `async.run`/`async.loop()`.
-7. **Browser `--test` & native `--coverage`:** Build browser tests with `titanc --target browser --test -o out --exe out/suite.mjs <roots>` (`--exe` ends in `.mjs`; `--coverage` unsupported) and run via `"$PREFIX/lib/titan-browser/0.6/titan-browser-run"` (not in `bin/`). Native `--coverage` uses `.coverage/` dirs, writes `coverage.gcov` on pass, and must run serially per `-o`.
-8. **Titan compiler repo suites:** **MUST read `skill://titan-tester/references/titan-repo-suites.md` when** testing inside the Titan compiler/stdlib repo (`make test`, `make titan-stdlib-test`, `make titan-stdlib-browser-test`, `make titan-native-coverage`, `TITAN_FILTER` vs `BUSTED_FILTER`, `busted --run=checkout`, `support.runtime`, layer placement, skip tags, CI lanes).
+7. **Browser `--test` & native `--coverage`:** Build browser tests with `titanc --target browser --test -o out --exe out/suite.mjs <roots>` (`--exe` ends in `.mjs`; `--coverage` unsupported) and run via `"$PREFIX/lib/titan-browser/0.7/titan-browser-run"` (not in `bin/`). Native `--coverage` uses built-in relaxed-atomic LLVM counters (zero `gcov`/`gcovr`/Python), writes `.coverage/` objects, and emits `coverage.gcov` (+ optional `lcov`/`cobertura`/`html`) on exit status `0`.
+8. **Titan compiler repo suites:** **MUST read `skill://titan-tester/references/titan-repo-suites.md` when** testing inside the Titan compiler/stdlib repo (`make test`, `make compiler-test`, `make compiler-browser-test`, `make compiler-cli-test`, `make titan-stdlib-test`, `make titan-stdlib-browser-test`, `make titan-native-coverage`, `TITAN_FILTER`, `support.runtime`, layer placement, skip tags, CI lanes).
 
 ## Choosing test structure, lifetime, and build mode
 
@@ -28,8 +28,8 @@ Write, compile, run, filter, and measure line coverage for native and browser `.
 | Block-local resource | `defer res:close()` | Runs on block exit—**before** subtests. |
 | Shared parent fixture | `context:cleanup(function() ... end)` | Runs LIFO **after** all descendants finish. |
 | Native project suite | `titanc -q --incremental --test -o build --tree . --exe build/suite ... && ./build/suite` | Dotted roots or `--test-dir DIR`. |
-| Browser suite | `titanc -q --target browser --test -o out-web --exe out-web/suite.mjs ...` | Run via `"$PREFIX/lib/titan-browser/0.6/titan-browser-run"`. |
-| Line coverage | `titanc -q -o out --test --coverage ... && ./out/suite` | Native only (`gcc-gcov` GCC 14+ Unix; `llvm-gcov` Win). |
+| Browser suite | `titanc -q --target browser --test -o out-web --exe out-web/suite.mjs ...` | Run via `"$PREFIX/lib/titan-browser/0.7/titan-browser-run"`. |
+| Line coverage | `titanc -q -o out --test --coverage ... && ./out/suite` | Native only (built-in LLVM counters; zero `gcov`/`gcovr`/Python). |
 
 ## API, subtests, errors, and cleanup
 
@@ -49,7 +49,7 @@ function run(args: {string}, cases: {Case}): integer
 
 - **Subtests & isolation:** `context:name()` returns `<module>.<fn>` or `<parent>.<subtest>`. `context:log(msg)` prints/flushes immediately (raises outside `test.run`). Parent failure/skip marks already-registered matching children skipped (`0.00 ms`). A child failure does **not** fail its parent; siblings continue and exit status is `1`.
 - **Registration & cleanup windows:** Subtest registration closes when the body returns; cleanup stays open during descendants (children may append to a captured parent) and closes when cleanup starts. All cleanups run even if one raises; the first cleanup error fails a passing/skipped case without overriding an earlier body error.
-- **Outside runner, traces & errors:** Outside `test.run`, `skip` raises `"test skipped"` (`": <reason>"` if given); nested `test.run` raises. `location()` returns `(file, qualified_fn, line)` for the first frame outside `titan.test`/`titan.test.runner` or `("<none>", "<none>", 0)`. Concise failures attribute to the test owner (`-v` adds raw traceback; avoid `--no-line-directives`). Assert errors by isolating only the raising call in `do ... catch`, asserting `caught`, and checking nominal types (`error is MyError`) or exact values.
+- **Outside runner, traces & errors:** Outside `test.run`, `skip` raises `"test skipped"` (`": <reason>"` if given); nested `test.run` raises. `location()` returns `(file, qualified_fn, line)` for the first frame outside `titan.test`/`titan.test.runner` or `("<none>", "<none>", 0)`. Concise failures attribute to the test owner (`-v` adds raw traceback). Assert errors by isolating only the raising call in `do ... catch`, asserting `caught`, and checking nominal types (`error is MyError`) or exact values.
 
 ```titan
 -- file: calc.titan
@@ -180,9 +180,9 @@ titanc -q --incremental --test -o build --tree 'src;tests' \
 ```sh
 titanc -q --target browser --incremental --test -o out-web --tree . \
   --exe out-web/suite.mjs calc_test
-"$PREFIX/lib/titan-browser/0.6/titan-browser-run" out-web/suite.mjs \
+"$PREFIX/lib/titan-browser/0.7/titan-browser-run" out-web/suite.mjs \
   -- --filter='^calc_test[.]' -v
-"$PREFIX/lib/titan-browser/0.6/titan-browser-run" --engine chromium out-web/suite.mjs
+"$PREFIX/lib/titan-browser/0.7/titan-browser-run" --engine chromium out-web/suite.mjs
 ```
 
 - Pass runner args after `--`. Flags: `--engine node|chromium` (default `node`, Node 26+ JSPI via `TITAN_NODE`/`PATH`), `--timeout MS` (30000), `--grace MS` (1500), `--chrome PATH`, `--cdp pipe|port`, `--root DIR`, `--imports FILE` (`create({ imports })`), `--processes FILE` (`create({ processes })`, specifiers must stay under `--root`), `--cross-origin-isolated` (COOP/COEP/CORP headers for `titan.thread`), `--js-test`, `--allow-degraded-trace`, `--probe`. Set `TITAN_BROWSER_ROOT_NO_SANDBOX=1` only for `root` Chromium in containers.
@@ -191,13 +191,13 @@ titanc -q --target browser --incremental --test -o out-web --tree . \
 ### Native source coverage (`--coverage`, native only)
 
 ```sh
-CC=gcc-14 GCOV=gcov-14 titanc -q -o out --test --coverage --tree . calc_test && ./out/calc_test
-CC=clang titanc -q -o out --test --coverage --coverage-backend llvm-gcov --coverage-gcov 'llvm-cov gcov' --tree . calc_test && ./out/calc_test
+titanc -q -o out --test --coverage --coverage-module 'calc' \
+  --coverage-output out/report --coverage-format lcov --tree . calc_test && ./out/calc_test
 ```
 
-- **Backends:** `gcc-gcov` (Unix default: GCC 14+ & matching `gcov`, rejects Apple Clang `gcc`, rejected on Windows) or `llvm-gcov` (Windows default: Clang & `llvm-cov gcov`). Needs `#line`; unsupported on browser.
-- **Selection:** Auto-instruments authored build-graph sources with **no** top-level `test_*` (excludes SDK fallback, providers, and test modules; import untested authored modules from a test root to include them). Repeatable `--coverage-module GLOB` (`*`/`?`, matches dots; quote from shell) replaces auto-selection and can opt in installed fallback sources; empty match errors.
-- **Artifacts & reports:** Outputs live in `.coverage/` dirs. Startup resets `.gcda` (keep `.gcno`/artifacts; run serially per `-o`). Passing runs write `<out>/.coverage/report/coverage.gcov` without Python/`gcovr`. Optional `--coverage-format html|lcov|cobertura` (`--coverage-output`, `--coverage-root`, `--coverage-gcovr`) needs `gcovr` 8.4; reports Titan executable lines only (no denominator exclusions).
+- **Built-in LLVM counters:** Self-hosted ABI 3 coverage emits relaxed-atomic `i64` counters (`TLB_ATOMIC_INC`) and a pure-Titan reporter directly in the binary—**no `gcov`, `gcovr`, or Python** (retired `--coverage-backend`/`--coverage-gcov`/`--coverage-gcovr` flags are rejected; unsupported on `--target browser`).
+- **Selection:** Modules with top-level `test_*` functions (and synthetic runners) are **always excluded**, even if matched by `--coverage-module GLOB` (`*`/`?`, repeatable; quote from shell). When `--coverage-module` is omitted, Titan instruments all non-installed source modules without `test_*` functions; empty selection errors.
+- **Artifacts & reports:** Instrumented objects live in `.coverage/` sibling dirs so plain and coverage builds coexist in one `-o`. Reports are written **only on exit status `0`** (nonzero exits skip emission): always `coverage.gcov` in `--coverage-output` (plus stdout summary) and any requested `--coverage-format` companions: `lcov` (`coverage.info`), `cobertura` (`coverage.xml`), `html` (`coverage.html`), relativized by `--coverage-root`.
 
 ## Pre-delivery verification checklist
 
@@ -205,4 +205,4 @@ CC=clang titanc -q -o out --test --coverage --coverage-backend llvm-gcov --cover
 2. Match cleanup lifetime: `defer` for block-local, `context:cleanup` for shared fixtures, no `test.skip` in cleanup, no `async.loop()` under default bootstrap.
 3. Build **and** execute the binary (or `titan-browser-run` for browser) and confirm `[==========] N tests ran.` shows `N > 0`.
 4. Escape Lua-pattern dots (`[.]`) in filters and match the parent alongside any target subtest.
-5. Coverage uses matching `gcc-14`/`gcov-14` or `clang`/`llvm-cov gcov`, runs serially per `-o`, and writes `coverage.gcov`. Inside the Titan repo, read `skill://titan-tester/references/titan-repo-suites.md`.
+5. Native `--coverage` instruments matching non-test modules, exits `0` to write `coverage.gcov` (+ requested formats) with zero `gcov`/`gcovr`/Python. Inside the Titan repo, read `skill://titan-tester/references/titan-repo-suites.md`.

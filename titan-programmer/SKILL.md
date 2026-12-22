@@ -5,7 +5,7 @@ description: Load before writing, editing, compiling, or reviewing any .titan fi
 
 # Titan Programmer
 
-Statically typed, AOT-compiled sister language to Lua (`titanc` → C → native/Wasm; `.titan` never runs under `lua`). Peers: `titan-stdlib`, `titan-application`, `titan-package`, `titan-tester`, `titan-async`, `titan-thread`, `titan-networking`, `titan-websocket`, `titan-ffi`, `titan-pegs`, `titan-json`, `titan-protobuf`, `titan-sqlite3`, `titan-reflect`, `titan-language-server`, `titan-completion`.
+Statically typed, AOT-compiled sister language to Lua (`titanc` → LLVM → native/Wasm; `.titan` never runs under `lua`). Peers: `titan-stdlib`, `titan-application`, `titan-package`, `titan-tester`, `titan-async`, `titan-thread`, `titan-networking`, `titan-websocket`, `titan-ffi`, `titan-pegs`, `titan-json`, `titan-protobuf`, `titan-sqlite3`, `titan-reflect`, `titan-language-server`, `titan-completion`.
 
 ## Non-negotiable invariants
 

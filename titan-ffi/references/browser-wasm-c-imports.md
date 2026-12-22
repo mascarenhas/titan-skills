@@ -6,8 +6,8 @@ Generated `.mjs` images are self-contained (zero external `import`s). Keep C/JS 
 
 ## 1. Wasm-EH `longjmp` & Build Contract (`wasi-sdk` 34)
 
-- **EH/SJLJ:** Browser Lua, runtime, generated C, providers, and `--c-source` use Wasm `exnref` (`-mexception-handling -mllvm -wasm-enable-sjlj -mllvm -wasm-use-legacy-eh=false`, `-lsetjmp`), plus Binaryen `wasm-opt --stack-check`. Mismatched objects fail target identity.
-- **Defines/env:** `TITAN_TARGET_BROWSER=1`, `TITAN_COROUTINE_STACK_SIZE=262144` (256 KiB Task stack). Clear native `TITAN_PATH_0_6` and `TITAN_EXTRA_*`.
+- **EH/SJLJ:** Browser Lua, runtime, LLVM-compiled modules, providers, and `--c-source` use Wasm `exnref` (`-mexception-handling -mllvm -wasm-enable-sjlj -mllvm -wasm-use-legacy-eh=false`, `-lsetjmp`), plus Binaryen `wasm-opt --stack-check`. Mismatched objects fail target identity.
+- **Defines/env:** `TITAN_TARGET_BROWSER=1`, `TITAN_COROUTINE_STACK_SIZE=262144` (256 KiB Task stack). Clear native `TITAN_PATH_0_7` and native flags.
 - **JSPI/faults:** JSPI is the sole coroutine backend (`catch`/`defer`/unwind survive suspensions; no JS SJLJ trampolines); `LUAI_MAXCCALLS=100`. Wasm EH catches language `longjmp` only; traps (`TITAN_BROWSER_TRAP`), `--stack-check` overflow (`RuntimeError: unreachable`), clobbered cookies (`TITAN_BROWSER_ABORT`), and JS exceptions poison the instance.
 
 ## 2. C Imports & `create({ imports })`
@@ -108,7 +108,7 @@ end
 ```
 
 ```javascript
-// host_imports.mjs — "$PREFIX/lib/titan-browser/0.6/titan-browser-run" --root . --imports host_imports.mjs out/cb_demo.mjs
+// host_imports.mjs — "$PREFIX/lib/titan-browser/0.7/titan-browser-run" --root . --imports host_imports.mjs out/cb_demo.mjs
 export default (ctx) => ({
   env: { host_dispatch(ud, fnPtr) { return fnPtr === 0 ? 0 : ctx.table.get(fnPtr)(ud); } },
 });

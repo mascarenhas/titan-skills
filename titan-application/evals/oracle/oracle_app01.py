@@ -58,7 +58,7 @@ def main() -> None:
     if not marker.is_file() or marker.read_text("utf-8").strip() != "browser":
         fail("build-browser/.titan-target missing or not 'browser'")
 
-    for art in ("app.mjs", "app.wasm", "app.wasm.trace"):
+    for art in ("app.mjs", "app.wasm", "app.wasm.trace.gz"):
         if not (work / "site" / art).is_file():
             fail(f"site/ missing matched browser artifact: {art}")
     if (work / "site/.titan-target").exists():
@@ -79,7 +79,7 @@ def main() -> None:
 
     # 3. Browser CLI runner check via titan-browser-run
     sdk_root = run(["titanc", "--print-root"], env=env).stdout.strip()
-    browser_run = Path(sdk_root) / "lib/titan-browser/0.6/titan-browser-run"
+    browser_run = Path(sdk_root) / "lib/titan-browser/0.7/titan-browser-run"
     rb1 = run([str(browser_run), "site/app.mjs", "--", "alpha", "beta"], env=env)
     if rb1.returncode != 0 or rb1.stdout.strip() != "target=browser;count=2;joined=alpha,beta":
         fail(f"titan-browser-run failed: rc={rb1.returncode} out={rb1.stdout!r}")

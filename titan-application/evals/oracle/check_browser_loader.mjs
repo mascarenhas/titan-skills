@@ -33,7 +33,7 @@ assert(
   `expected Titan trace frames in traceText, got: ${JSON.stringify(failRes.traceText)}`
 );
 
-// 3. Missing .wasm.trace MUST fail because loader enforces requireTrace: true
+// 3. Missing .wasm.trace.gz MUST fail because loader enforces requireTrace: true
 const tmpDir = mkdtempSync(join(tmpdir(), "app01_notrace_"));
 try {
   copyFileSync(resolve("site/app.mjs"), join(tmpDir, "app.mjs"));
@@ -49,7 +49,7 @@ try {
   }
   assert(
     failedAsExpected,
-    "runApp succeeded without site/app.wasm.trace — loader must set requireTrace: true"
+    "runApp succeeded without site/app.wasm.trace.gz — loader must set requireTrace: true"
   );
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });

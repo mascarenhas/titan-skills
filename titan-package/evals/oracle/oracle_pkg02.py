@@ -53,7 +53,7 @@ def main() -> None:
     rt_bin = rock_tree / "bin"
     env = os.environ.copy()
     env["PATH"] = f"{rt_bin}:{env.get('PATH', '')}"
-    for v in ("TITAN_ROOT", "TITAN_PATH", "TITAN_PATH_0_6", "LUA_PATH", "LUA_CPATH", "LUA_PATH_5_5", "LUA_CPATH_5_5"):
+    for v in ("TITAN_ROOT", "TITAN_PATH", "TITAN_PATH_0_7", "LUA_PATH", "LUA_CPATH", "LUA_PATH_5_5", "LUA_CPATH_5_5"):
         env.pop(v, None)
 
     # Verify all 3 rockspecs load cleanly in empty _ENV and obey format 3.0 & no --static & no include/titan/
@@ -87,8 +87,8 @@ assert(env.hooks and env.hooks.post_install and env.hooks.post_install:find("tit
     )
     if r_base.returncode != 0:
         fail(f"installing titan-tagfmt failed:\n{r_base.stdout}")
-    if not (rock_tree / "lib/titan/0.6/tagfmt.titan").is_file():
-        fail("titan-tagfmt did not publish lib/titan/0.6/tagfmt.titan")
+    if not (rock_tree / "lib/titan/0.7/tagfmt.titan").is_file():
+        fail("titan-tagfmt did not publish lib/titan/0.7/tagfmt.titan")
 
     # 2. Install compiled multi-module provider rock v1 (with -X helper.o and dist/include/bundle/helper.h)
     r_v1 = run(
@@ -99,7 +99,7 @@ assert(env.hooks and env.hooks.post_install and env.hooks.post_install:find("tit
     if r_v1.returncode != 0:
         fail(f"installing titan-bundle v1 failed:\n{r_v1.stdout}")
 
-    for pub in ("lib/titan/0.6/bundle.so", "lib/titan/0.6/bundle.a", "include/bundle/helper.h"):
+    for pub in ("lib/titan/0.7/bundle.so", "lib/titan/0.7/bundle.a", "include/bundle/helper.h"):
         if not (rock_tree / pub).is_file():
             fail(f"v1 install missing published file {pub}")
     if (rock_tree / "include/titan/helper.h").exists():
@@ -168,14 +168,14 @@ assert(env.hooks and env.hooks.post_install and env.hooks.post_install:find("tit
     r_dep_fail = run([str(rt_bin / "titan-uninstall"), "titan-tagfmt"], env=env)
     if r_dep_fail.returncode == 0:
         fail("titan-uninstall titan-tagfmt should fail while titan-bundle still depends on it")
-    if not (rock_tree / "lib/titan/0.6/tagfmt.titan").is_file():
-        fail("failed dependency check must preserve published lib/titan/0.6/tagfmt.titan")
+    if not (rock_tree / "lib/titan/0.7/tagfmt.titan").is_file():
+        fail("failed dependency check must preserve published lib/titan/0.7/tagfmt.titan")
 
     # (b) Removing inactive older version titan-bundle 1.0.0-1 keeps active 2.0.0-1 files intact
     r_old = run([str(rt_bin / "titan-uninstall"), "titan-bundle", "1.0.0-1"], env=env)
     if r_old.returncode != 0:
         fail(f"titan-uninstall titan-bundle 1.0.0-1 failed:\n{r_old.stdout}")
-    for pub in ("lib/titan/0.6/bundle.so", "lib/titan/0.6/bundle.a", "include/bundle/helper.h"):
+    for pub in ("lib/titan/0.7/bundle.so", "lib/titan/0.7/bundle.a", "include/bundle/helper.h"):
         if not (rock_tree / pub).is_file():
             fail(f"removing inactive 1.0.0-1 must keep active {pub} intact")
 
@@ -183,7 +183,7 @@ assert(env.hooks and env.hooks.post_install and env.hooks.post_install:find("tit
     r_act = run([str(rt_bin / "titan-uninstall"), "titan-bundle"], env=env)
     if r_act.returncode != 0:
         fail(f"titan-uninstall titan-bundle failed:\n{r_act.stdout}")
-    for pub in ("lib/titan/0.6/bundle.so", "lib/titan/0.6/bundle.a", "include/bundle/helper.h"):
+    for pub in ("lib/titan/0.7/bundle.so", "lib/titan/0.7/bundle.a", "include/bundle/helper.h"):
         if (rock_tree / pub).exists():
             fail(f"titan-uninstall titan-bundle left behind {pub}")
 
@@ -191,8 +191,8 @@ assert(env.hooks and env.hooks.post_install and env.hooks.post_install:find("tit
     r_tag = run([str(rt_bin / "titan-uninstall"), "titan-tagfmt"], env=env)
     if r_tag.returncode != 0:
         fail(f"titan-uninstall titan-tagfmt failed:\n{r_tag.stdout}")
-    if (rock_tree / "lib/titan/0.6/tagfmt.titan").exists():
-        fail("titan-uninstall titan-tagfmt left behind lib/titan/0.6/tagfmt.titan")
+    if (rock_tree / "lib/titan/0.7/tagfmt.titan").exists():
+        fail("titan-uninstall titan-tagfmt left behind lib/titan/0.7/tagfmt.titan")
 
     # (e) Absent-rock uninstall is a clean no-op
     r_noop = run([str(rt_bin / "titan-uninstall"), "titan-bundle"], env=env)

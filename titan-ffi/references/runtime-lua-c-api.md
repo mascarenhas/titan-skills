@@ -11,7 +11,7 @@ Every added `lua_*`/`luaL_*`, authored runtime C, or browser JS line (`titan-bro
 | Need | Required placement |
 | --- | --- |
 | C callback ptr (`uv_*`, `__gc`, `lua_CFunction`) | `local foreign function`, address taken |
-| Named C helper / C-only critical interval (mutex, atomic handoff, non-raising move) | `local` or public `foreign function` (exported via `.titan.h` for C callers) |
+| Named C helper / C-only critical interval (mutex, atomic handoff, non-raising move) | `local` or public `foreign function` (plain C-ABI symbol for C callers) |
 | Exact unmangled C/Wasm symbol | Compiler-generated 1-line (weak if optional) forward to public `foreign function` |
 | Entrypoint & image lifecycle (`main`, browser `initialize`/`entry`/`close`) | Compiler-generated launcher sharing one error/trace implementation |
 | Browser runtime JS (`titan-browser.mjs`, `titan-wasm-factory.mjs`, `create({ imports })`) | **Only** host-only ops: JSPI suspend/resume, engine failure, JS/host storage & conversion, host scheduling/events (`setTimeout`, `MessageChannel`, `AbortSignal`, listeners, promises), embedder API, stack capture. 1-line forwards (`trusted`/`response`); state/policy/validation/timers stay in Titan |
